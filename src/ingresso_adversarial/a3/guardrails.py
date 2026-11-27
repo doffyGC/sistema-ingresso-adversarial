@@ -87,11 +87,14 @@ def _converter(proposta: PoliticaA3 | dict[str, Any]) -> tuple[PoliticaA3 | None
         return None, campos
 
 
-def aprovar_politica(proposta: PoliticaA3 | dict[str, Any], vigente: PoliticaA3, log: Log) -> PoliticaA3:
+def aprovar_politica(
+    proposta: PoliticaA3 | dict[str, Any], vigente: PoliticaA3, log: Log, origem: str = "offline"
+) -> PoliticaA3:
     """Devolve a política que deve valer na próxima rodada.
 
     Se a proposta passa nos guardrails, ela vale e a decisão vai para o log com a
     justificativa. Se não passa, a vigente continua e a rejeição vai para o log.
+    ``origem`` diz quem propôs (``llm`` ou ``offline``), para a análise comparar os dois.
     """
     politica, problemas = _converter(proposta)
     if politica is not None:
@@ -99,12 +102,13 @@ def aprovar_politica(proposta: PoliticaA3 | dict[str, Any], vigente: PoliticaA3,
 
     if problemas:
         dados = politica.model_dump() if politica is not None else proposta
-        log.registrar("politica_rejeitada", quem="A3", proposta=dados, violacoes=problemas)
+        log.registrar("politica_rejeitada", quem="A3", origem=origem, proposta=dados, violacoes=problemas)
         return vigente
 
     log.registrar(
         "decisao_a3",
         quem="A3",
+        origem=origem,
         politica=politica.model_dump(),
         ligados=politica.controles_ligados(),
         justificativa=politica.justificativa,
