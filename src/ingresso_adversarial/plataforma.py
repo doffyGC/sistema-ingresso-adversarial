@@ -398,6 +398,34 @@ class Plataforma:
         self.redistribuir(ingresso_id, usar_fila=True)
         return True
 
+    def restaurar_venda(self, ingresso_id: int, dono: str, motivo: str) -> bool:
+        """Desfaz um cancelamento contestado com sucesso (INV7).
+
+        Só restaura se o ingresso ainda estiver livre: no público ou ofertado à fila (a oferta
+        é retirada). Se outra conta já reservou ou comprou, a venda dela vale e nada muda.
+        Também não restaura se o dono passaria do limite por conta (INV3).
+        """
+        estado = self.estoque.estado(ingresso_id)
+        if estado not in (DISPONIVEL, OFERTADO_FILA):
+            return False
+        if self.ativas_da_conta(dono) + self.compradas_pela_conta(dono) >= self.politica.limite_por_conta:
+            return False
+
+        oferta = self.ofertas.pop(ingresso_id, None)
+        if ingresso_id in self.aguardando_fila:
+            self.aguardando_fila.remove(ingresso_id)
+        self.estoque.mudar_estado(ingresso_id, VENDIDO, "contestação procedente", dono=dono)
+        self.log.registrar(
+            "restauracao",
+            quem="A3",
+            ingresso=ingresso_id,
+            dono=dono,
+            motivo=motivo,
+            oferta_retirada=oferta.conta if oferta else None,
+        )
+        self.atender_aguardando()  # a oferta retirada pode ter liberado a vez de quem esperava
+        return True
+
     # ------------------------------------------------------------------
     # Passagem do tempo: expiração (TTL, R4) e prazo das ofertas
     # ------------------------------------------------------------------
