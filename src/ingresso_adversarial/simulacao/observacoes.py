@@ -91,6 +91,7 @@ def observacao_a3(numero: int, politica: PoliticaA3, telemetria: Telemetria) -> 
         estoque_retido=telemetria.retido_por_minuto(),
         periodicidade=telemetria.periodicidade(),
         vendidos=telemetria.vendidos,
+        vendidos_por_cluster=dict(sorted(Counter(telemetria.cluster_da_conta[d] for d in telemetria.donos.values()).items())),
         nao_vendidos=telemetria.total_ingressos - telemetria.vendidos,
         contas_marcadas=[],  # quem marca é o Detector de A3 (#11)
         contas_rebaixadas=sorted(set(telemetria.rebaixadas)),
