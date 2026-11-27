@@ -27,6 +27,7 @@ class Telemetria:
     pagas_por_conta: Counter = field(default_factory=Counter)
     reservas_por_cluster: Counter = field(default_factory=Counter)
     pagas_por_cluster: Counter = field(default_factory=Counter)
+    cluster_da_conta: dict[str, str] = field(default_factory=dict)  # contas que reservaram algo
     expiradas_por_conta: Counter = field(default_factory=Counter)
     ofertas_vencidas_por_conta: Counter = field(default_factory=Counter)
     devolucoes_por_tick: Counter = field(default_factory=Counter)  # voltas ao público
@@ -58,6 +59,7 @@ class Telemetria:
             elif evento.tipo == "reserva":
                 self.reservas_por_conta[evento.quem] += 1
                 self.reservas_por_cluster[d["cluster"]] += 1
+                self.cluster_da_conta[evento.quem] = d["cluster"]
                 cluster_da_reserva[d["reserva"]] = d["cluster"]
             elif evento.tipo == "pagamento":
                 self.pagas_por_conta[evento.quem] += 1
