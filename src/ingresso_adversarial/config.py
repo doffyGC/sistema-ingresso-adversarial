@@ -47,10 +47,28 @@ class PopulacaoA1(BaseModel):
     desistencia_verificacao: float = Field(default=0.7, ge=0.0, le=1.0)  # recusado pela pré-autorização (R3)
 
 
+class EconomiaA2(BaseModel):
+    """O lado econômico de A2 (#10): quanto a revenda paga e quanto custa tentar.
+
+    Os valores são ilustrativos, como no T1. É a condição do 3.3: A2 continua escalando
+    enquanto a margem de revenda paga contas, origens, pré-autorizações e contas perdidas.
+    """
+
+    revenda_premium: float = Field(default=1200.0, ge=0.0)  # preço no mercado secundário (f8)
+    revenda_pista: float = Field(default=260.0, ge=0.0)
+    custo_conta: float = Field(default=15.0, ge=0.0)  # criar ou comprar uma conta
+    custo_origem: float = Field(default=5.0, ge=0.0)  # cada origem (proxy) usada na rodada
+    custo_conta_perdida: float = Field(default=100.0, ge=0.0)  # conta cancelada a posteriori
+    # Limites de infraestrutura de A2: o guardrail rejeita estratégias acima deles.
+    origens_max: int = Field(default=20, ge=1)
+    requisicoes_por_minuto_max: int = Field(default=1200, ge=1)
+
+
 class Parametros(BaseModel):
     simulacao: Simulacao = Simulacao()
     lote: Lote = Lote()
     populacao_a1: PopulacaoA1 = PopulacaoA1()
+    a2: EconomiaA2 = EconomiaA2()
     politica_inicial: PoliticaA3 = PoliticaA3()
 
 
