@@ -23,7 +23,6 @@ from agno.agent import Agent
 from agno.db.in_memory import InMemoryDb
 from agno.models.base import Model
 from agno.run.base import RunStatus
-from pydantic import ValidationError
 
 from ..contratos import ObservacaoA3, PoliticaA3
 from ..eventos import Log

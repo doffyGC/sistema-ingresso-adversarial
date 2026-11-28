@@ -15,7 +15,7 @@ Regras:
 
 from typing import Any
 
-from ..contratos import PoliticaA3, ObservacaoA3
+from ..contratos import ObservacaoA3, PoliticaA3
 from .avaliacao import avaliar_rodada
 from .detector import Recomendacao
 
