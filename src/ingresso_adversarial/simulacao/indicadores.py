@@ -56,5 +56,5 @@ def calcular_indicadores(
         desistencia_a1=sum(1 for c in populacao if c.desistiu is not None),
         falsos_positivos_a1=len(contas_a1_atingidas(telemetria, contas_a1)),
         contestacoes=0,  # ainda não há caminho de contestação no núcleo (#11, INV7)
-        ganho_a2=0.0,  # a avaliação do ponto de vista de A2 é da #10
+        ganho_a2=0.0,  # preenchido por montar_resultado com a avaliação de A2 (#10)
     )

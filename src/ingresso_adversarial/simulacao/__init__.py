@@ -10,6 +10,7 @@ Uso pela orquestração (#12)::
     resultado.indicadores     # só para a análise
 """
 
+from ..a2.avaliacao import avaliar
 from ..config import Parametros
 from ..contratos import EstrategiaA2, PoliticaA3, ResultadoRodada
 from ..eventos import Log
@@ -35,19 +36,23 @@ __all__ = [
 
 def montar_resultado(abertura: Abertura, politica: PoliticaA3, estrategia: EstrategiaA2) -> ResultadoRodada:
     telemetria = abertura.telemetria
+    obs_a2 = observacao_a2(abertura.numero, estrategia, abertura.pedidos_a2, abertura.ticks)
+    indicadores = calcular_indicadores(
+        telemetria,
+        abertura.identidades.contas_de("A1"),
+        abertura.identidades.contas_de("A2"),
+        abertura.populacao,
+    )
+    if abertura.pedidos_a2:  # sem bot de A2 na rodada, não há ganho de A2
+        indicadores.ganho_a2 = avaliar(obs_a2, abertura.plataforma.parametros.a2).ganho
     return ResultadoRodada(
         rodada=abertura.numero,
         semente=abertura.semente,
         politica=politica,
         estrategia=estrategia,
-        observacao_a2=observacao_a2(abertura.numero, estrategia, abertura.pedidos_a2, abertura.ticks),
+        observacao_a2=obs_a2,
         observacao_a3=observacao_a3(abertura.numero, politica, telemetria),
-        indicadores=calcular_indicadores(
-            telemetria,
-            abertura.identidades.contas_de("A1"),
-            abertura.identidades.contas_de("A2"),
-            abertura.populacao,
-        ),
+        indicadores=indicadores,
         ticks=abertura.ticks,
     )
 
