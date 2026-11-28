@@ -97,7 +97,7 @@ O motivo exato fica sempre no log, no evento `requisicao` (DA5).
 - **Idempotência:** a chave vale por conta e por operação durante a rodada inteira. Um
   `429` não é guardado, porque a operação nem foi feita.
 - **Limite de requisições:** conta as requisições aceitas nos últimos `janela` ticks.
-- **R3:** o custo da pré-autorização fica guardado na reserva. Quanto isso pesa para A2
-  é decidido na avaliação de A2 (#10).
+- **R3:** o custo da pré-autorização fica guardado na reserva. Na avaliação de A2 (#10), ele
+  entra inteiro como custo ([`agente-a2.md`](agente-a2.md)).
 - **Política nova no meio da rodada:** vale para as próximas reservas. As reservas que
   já existem continuam com o prazo antigo.

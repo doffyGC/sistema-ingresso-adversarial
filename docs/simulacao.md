@@ -56,13 +56,14 @@ class Participante(Protocol):
 
 O bot recebe uma `BordaObservada`, não a Borda. Ela só expõe as operações do comprador
 (`ver_disponiveis`, `reservar`, `pagar`...), então `borda.plataforma` dá erro, e ela guarda
-cada pedido com a resposta para montar a `ObservacaoA2`. Em `tests/bot_falso.py` há um bot
-mínimo (INTENSIVO e REGULAR), usado só nos testes.
+cada pedido com a resposta para montar a `ObservacaoA2`. O bot de verdade é o `BotA2`, descrito
+em [`agente-a2.md`](agente-a2.md). Em `tests/bot_falso.py` há um bot mínimo (INTENSIVO e
+REGULAR), usado só nos testes da simulação.
 
 O ambiente impõe as regras de identidade do D4, e não depende do bot para isso:
 
 - `IdentidadesA2.nova_conta()` emite no máximo `contas_a2_max` contas (10). Pedir mais levanta
-  `LimiteDeContasA2`; o guardrail de A2 (#10) deve validar `num_contas` antes de executar.
+  `LimiteDeContasA2`; o guardrail de A2 (#10) rejeita `num_contas` acima disso antes de executar.
 - A `BordaObservada` só aceita requisições com contas emitidas para o próprio participante.
   Um id inventado pelo bot, ou uma conta de A1, levanta `ContaNaoEmitida`. Assim toda compra
   de A2 entra em `ingressos_a2`, e a `ObservacaoA3` só tem ids opacos.
@@ -99,7 +100,7 @@ Os parâmetros estão em `[populacao_a1]` de `config/parametros.toml`. Cada comp
 | | `ObservacaoA2` | `ObservacaoA3` |
 |---|---|---|
 | Fonte | Só as respostas da Borda ao bot | Telemetria da plataforma |
-| Vê | Respostas por categoria, limiares expostos (o `detalhe` de um 429, por exemplo), reservas obtidas, expiradas, recapturas, compras, ofertas da fila, custo de pré-autorização | Requisições, rejeições pelo **motivo exato**, conversão geral, por conta e por cluster, estoque retido por minuto, periodicidade das devoluções, vendidos, contas rebaixadas, desistências |
+| Vê | Respostas por categoria, limiares expostos (o `detalhe` de um 429, por exemplo), reservas obtidas, expiradas, recapturas, compras por setor e valor pago, ofertas da fila, custo de pré-autorização, contas cadastradas e origens usadas | Requisições, rejeições pelo **motivo exato**, conversão geral, por conta e por cluster, estoque retido por minuto, periodicidade das devoluções, vendidos, contas rebaixadas, desistências |
 | Não vê | O estoque, outras contas, clusters, motivo interno de rejeição | Quem é A1 e quem é A2 (os ids são opacos) |
 
 **Com R6 ligado**, A1 também recebe só a resposta genérica: `SEM_CARTAO` e o 429 chegam
@@ -128,8 +129,9 @@ do TTL.
 - falsos positivos: contas A1 barradas por um controle (limite de requisições, R2, R3),
   rebaixadas na fila ou com venda cancelada.
 
-`contestacoes` e `ganho_a2` ficam em 0 por enquanto. A contestação depende do INV7 (#11), e o
-ganho de A2 é a avaliação da #10.
+`contestacoes` fica em 0 por enquanto, porque a contestação depende do INV7 (#11). `ganho_a2` é
+a avaliação que A2 faz da própria `ObservacaoA2` (#10, [`agente-a2.md`](agente-a2.md)); numa
+rodada sem bot de A2, fica em 0.
 
 ## Critérios de aceite da #9
 
