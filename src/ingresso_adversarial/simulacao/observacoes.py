@@ -23,23 +23,33 @@ def observacao_a2(numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], 
     categorias = Counter()
     limiares = {}
     reservas = {}  # reserva_id -> {"ingresso", "expira_em"}
-    pagas = set()
+    pagas = {}  # reserva_id -> (ingresso, valor); a repetição de um pagamento não conta duas vezes
     recapturas = 0
     ofertas = set()
     custo = 0.0
+    setores = {}  # ingresso -> setor, como aparece na lista de disponíveis que o bot consultou
+    contas = 0
+    origens = set()
 
     for pedido in pedidos:
         resposta = pedido.resposta
         categorias[resposta.categoria.value] += 1
         if resposta.detalhe:
             limiares[json.dumps(resposta.detalhe, sort_keys=True)] = resposta.detalhe
+        if pedido.argumentos.get("origem") is not None:
+            origens.add(pedido.argumentos["origem"])
 
         dados = resposta.dados
         if not resposta.ok:
             continue
         reserva_id = dados.get("reserva_id")
 
-        if pedido.operacao in OPERACOES_QUE_RESERVAM and reserva_id and reserva_id not in reservas:
+        if pedido.operacao == "cadastrar":
+            contas += 1
+        elif pedido.operacao == "ver_disponiveis":
+            for ingresso in dados.get("ingressos", []):
+                setores[ingresso["id"]] = ingresso["setor"]
+        elif pedido.operacao in OPERACOES_QUE_RESERVAM and reserva_id and reserva_id not in reservas:
             ingresso = dados["ingresso_id"]
             # Recaptura: A2 volta a reservar um ingresso que já foi dele e não foi pago.
             if any(r["ingresso"] == ingresso and rid not in pagas for rid, r in reservas.items()):
@@ -47,13 +57,15 @@ def observacao_a2(numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], 
             reservas[reserva_id] = {"ingresso": ingresso, "expira_em": dados["expira_em"]}
             custo += dados.get("custo_pre_autorizacao", 0.0)
         elif pedido.operacao == "pagar" and reserva_id:
-            pagas.add(reserva_id)
+            pagas[reserva_id] = (dados["ingresso_id"], dados.get("valor", 0.0))
         elif reserva_id in reservas and "expira_em" in dados:
             reservas[reserva_id]["expira_em"] = dados["expira_em"]  # prazo visto mais recente (R4)
         elif pedido.operacao == "consultar_fila" and dados.get("oferta"):
             ofertas.add(dados["oferta"]["ingresso_id"])
 
     expiradas = [rid for rid, r in reservas.items() if rid not in pagas and r["expira_em"] <= tick_final]
+    # Um ingresso que o bot nunca viu na lista (veio direto da fila) fica como "desconhecido".
+    por_setor = Counter(setores.get(ingresso, "desconhecido") for ingresso, _ in pagas.values())
     return ObservacaoA2(
         rodada=numero,
         estrategia=estrategia,
@@ -64,9 +76,13 @@ def observacao_a2(numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], 
         reservas_expiradas=len(expiradas),
         recapturas=recapturas,
         ingressos_comprados=len(pagas),
+        comprados_por_setor=dict(sorted(por_setor.items())),
+        valor_pago=sum(valor for _, valor in pagas.values()),
         ofertas_da_fila=len(ofertas),
         custo_pre_autorizacao=custo,
         contas_canceladas=0,  # A2 ainda não recebe aviso de cancelamento pela Borda
+        contas_cadastradas=contas,
+        origens_usadas=len(origens),
     )
 
 

@@ -204,9 +204,16 @@ class ObservacaoA2(BaseModel):
     reservas_expiradas: int = 0
     recapturas: int = 0
     ingressos_comprados: int = 0
+    # Para A2 avaliar a revenda (#10): o setor vem da lista de disponíveis que o próprio bot
+    # consultou, e o valor vem da resposta do pagamento.
+    comprados_por_setor: dict[str, int] = {}
+    valor_pago: float = 0.0
     ofertas_da_fila: int = 0
     custo_pre_autorizacao: float = 0.0
     contas_canceladas: int = 0
+    # O que A2 gastou em infraestrutura nesta rodada (#10)
+    contas_cadastradas: int = 0
+    origens_usadas: int = 0  # origens (IPs) distintas que o bot informou nas requisições
 
 
 class ObservacaoA3(BaseModel):
