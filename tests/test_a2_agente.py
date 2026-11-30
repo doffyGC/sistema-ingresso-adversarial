@@ -1,13 +1,19 @@
-"""Agente A2 com Agno (#10): teste de fumaça com modelo falso, guardrail e registro da decisão."""
+"""Agente A2 com Agno (#10): teste de fumaça com modelo falso, guardrail e registro da decisão.
+
+O modelo falso segue um roteiro: cada passo é uma chamada ao modelo. Numa rodada, A2 lê a
+observação e o histórico (dois passos de tool) e responde. Sem saída estruturada nativa (como o
+Groq), um parser sem tools converte a resposta: mais um passo, com o mesmo texto.
+"""
 
 import json
+from dataclasses import dataclass
 
 import pytest
 from conftest import politica
-from modelo_falso import ModeloFalso, ModeloFalsoNativo
+from modelo_falso import ModeloFalso
 
 from ingresso_adversarial import carregar_parametros
-from ingresso_adversarial.a2 import AgenteA2, BotA2
+from ingresso_adversarial.a2 import AgenteA2, BotA2, Fonte, Substituicao
 from ingresso_adversarial.contratos import EstrategiaA2, ObservacaoA2, TipoEstrategiaA2
 from ingresso_adversarial.eventos import Log
 from ingresso_adversarial.simulacao import executar_rodada
@@ -24,6 +30,33 @@ PULVERIZAR = {
 }
 
 
+LER = [{"tool": "ler_observacao"}, {"tool": "ler_historico"}]
+
+
+@dataclass
+class ModeloFalsoNativo(ModeloFalso):
+    """Como o Claude: saída estruturada nativa, sem parser."""
+
+    supports_native_structured_outputs: bool = True
+
+
+def rodada(saida, parser=True):
+    """Os passos de uma rodada: as duas tools, a resposta e, sem saída nativa, o parser."""
+    if isinstance(saida, Exception):
+        return [*LER, saida]
+    texto = saida if isinstance(saida, str) else json.dumps(saida, ensure_ascii=False)
+    return [*LER, texto] + ([texto] if parser else [])
+
+
+def pedido(modelo, numero):
+    """O pedido (mensagem do usuário) da rodada ``numero``, como chegou ao modelo."""
+    for mensagens in modelo.recebidas:
+        for papel, texto in mensagens:
+            if papel == "user" and f"Rodada {numero}." in texto:
+                return texto
+    raise AssertionError(f"o pedido da rodada {numero} não chegou ao modelo")
+
+
 def observacao(rodada=1, **campos):
     estrategia = EstrategiaA2(tipo=TipoEstrategiaA2.INTENSIVO, num_contas=5, requisicoes_por_minuto=600, justificativa="x")
     return ObservacaoA2(rodada=rodada, estrategia=estrategia, **campos)
@@ -35,7 +68,7 @@ def eventos(log, tipo):
 
 def test_fumaca_agente_com_modelo_falso():
     """O agente chama as tools, devolve uma EstrategiaA2 válida e registra a justificativa."""
-    modelo = ModeloFalso(roteiro=[PULVERIZAR])
+    modelo = ModeloFalso(roteiro=rodada(PULVERIZAR))
     log = Log()
     a2 = AgenteA2(PARAMETROS, modelo=modelo, log=log)
     a2.observar(observacao(limiares_vistos=[{"maximo": 30, "janela": 60, "por": "origem"}]))
@@ -44,9 +77,10 @@ def test_fumaca_agente_com_modelo_falso():
 
     assert a2.modo == "llm"
     assert estrategia == EstrategiaA2(**PULVERIZAR)
-    # As duas tools foram chamadas e devolveram a observação da rodada anterior.
-    assert len(modelo.resultados_tools) >= 1
-    assert any('"maximo": 30' in r for r in modelo.resultados_tools)
+    assert modelo.roteiro == []  # as duas tools, a resposta e o parser
+    # As tools devolveram a observação da rodada anterior.
+    resultados = [texto for mensagens in modelo.recebidas for papel, texto in mensagens if papel == "tool"]
+    assert any('"maximo": 30' in r for r in resultados)
     [decisao] = eventos(log, "decisao_a2")
     assert decisao.quem == "A2" and decisao.rodada == 2 and decisao.tick == 0
     assert decisao.dados["fonte"] == "llm" and decisao.dados["substituiu"] is None
@@ -57,22 +91,24 @@ def test_fumaca_agente_com_modelo_falso():
 def test_saida_estruturada_com_e_sem_suporte_nativo(classe, usa_parser):
     """O Groq recusa "modo JSON" junto com tools (erro 400 visto com a chave real). Sem saída
     estruturada nativa, o agente decide com as tools e um parser sem tools converte a resposta."""
-    a2 = AgenteA2(PARAMETROS, modelo=classe(roteiro=[PULVERIZAR]))
+    modelo = classe(roteiro=rodada(PULVERIZAR, parser=usa_parser))
+    a2 = AgenteA2(PARAMETROS, modelo=modelo)
     assert (a2.agente.parser_model is not None) == usa_parser
     assert a2.decidir(1) == EstrategiaA2(**PULVERIZAR)
-    assert a2.decisoes[-1]["fonte"] == "llm"
+    assert a2.decisoes[-1].fonte == Fonte.LLM
+    assert modelo.roteiro == []
 
 
 def test_agente_lembra_das_rodadas_anteriores():
     """Memória entre rodadas: a decisão da rodada 1 aparece no contexto da rodada 2."""
     regular = {"tipo": "REGULAR", "num_contas": 1, "requisicoes_por_minuto": 6, "justificativa": "Começo devagar."}
-    modelo = ModeloFalso(roteiro=[regular, PULVERIZAR])
+    modelo = ModeloFalso(roteiro=rodada(regular) + rodada(PULVERIZAR))
     a2 = AgenteA2(PARAMETROS, modelo=modelo)
     a2.decidir(1)
     a2.observar(observacao())
     a2.decidir(2)
 
-    contexto_da_rodada_2 = " ".join(texto for _, texto in modelo.conversas[-2])
+    contexto_da_rodada_2 = " ".join(texto for _, texto in modelo.recebidas[-2])  # a resposta da rodada 2
     assert "Começo devagar." in contexto_da_rodada_2
     assert "Rodada 1." in contexto_da_rodada_2 and "Rodada 2." in contexto_da_rodada_2
 
@@ -89,7 +125,7 @@ def test_agente_lembra_das_rodadas_anteriores():
 )
 def test_guardrail_rejeita_registra_e_usa_a_politica_offline(saida, problema):
     log = Log()
-    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=[saida]), log=log)
+    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=rodada(saida)), log=log)
 
     estrategia = a2.decidir(1)
 
@@ -105,7 +141,7 @@ def test_guardrail_rejeita_registra_e_usa_a_politica_offline(saida, problema):
 
 def test_falha_do_modelo_cai_na_politica_offline():
     log = Log()
-    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=[RuntimeError("limite do provedor")]), log=log)
+    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=rodada(RuntimeError("limite do provedor"))), log=log)
     estrategia = a2.decidir(1)
     assert estrategia == AgenteA2(PARAMETROS).decidir(1)
     assert len(eventos(log, "falha_modelo_a2")) == 1
@@ -167,31 +203,34 @@ def test_uma_decisao_por_rodada_e_em_ordem():
 def test_llm_e_avisado_quando_a_decisao_dele_nao_foi_executada():
     """A memória do Agno guarda a resposta rejeitada; o aviso diz ao LLM o que de fato rodou."""
     invalida = {**PULVERIZAR, "num_contas": 50, "clusters_distintos": 50}
-    modelo = ModeloFalso(roteiro=[invalida, PULVERIZAR])
+    modelo = ModeloFalso(roteiro=rodada(invalida) + rodada(PULVERIZAR))
     a2 = AgenteA2(PARAMETROS, modelo=modelo)
     executada = a2.decidir(1)
     a2.observar(observacao())
     a2.decidir(2)
 
-    pedido_da_rodada_2 = modelo.conversas[-2][-1][1]  # a última mensagem do usuário
+    pedido_da_rodada_2 = pedido(modelo, 2)
     assert "NÃO foi executada" in pedido_da_rodada_2
     assert "num_contas=50" in pedido_da_rodada_2  # o problema apontado pelo guardrail
     assert executada.tipo.value in pedido_da_rodada_2  # e o que o bot executou no lugar
 
 
-def test_rejeicao_fica_em_memoria_mesmo_sem_log():
-    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=[{**PULVERIZAR, "justificativa": ""}]))
+def test_rejeicao_vai_para_um_log_mesmo_sem_o_da_orquestracao():
+    """Sem log da orquestração, o agente usa o próprio: a rejeição nunca fica só em memória."""
+    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=rodada({**PULVERIZAR, "justificativa": ""})))
     a2.decidir(1)
     [decisao] = a2.decisoes
-    assert decisao["substituiu"] == "guardrail"
-    assert any("justificativa" in p for p in decisao["problemas"])
+    assert decisao.substituiu == Substituicao.GUARDRAIL
+    assert any("justificativa" in p for p in decisao.problemas)
+    [rejeicao] = eventos(a2.log, "estrategia_rejeitada_a2")
+    assert rejeicao.dados["problemas"] == decisao.problemas
 
 
 def test_guardrail_do_agente_usa_o_limiar_que_a2_ja_viu():
     """PULVERIZAR_CONTAS acima do limiar revelado por um 429 não é pulverizar abaixo dele."""
     acima = {**PULVERIZAR, "origens_distintas": 2, "requisicoes_por_minuto": 600}  # 300 req/min por origem
     log = Log()
-    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=[acima]), log=log)
+    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=rodada(acima)), log=log)
     a2.observar(observacao(limiares_vistos=[{"maximo": 30, "janela": 60, "por": "origem"}]))
     a2.decidir(2)
     [rejeicao] = eventos(log, "estrategia_rejeitada_a2")
@@ -201,10 +240,10 @@ def test_guardrail_do_agente_usa_o_limiar_que_a2_ja_viu():
 def test_agente_nao_guarda_o_que_a2_nao_pode_saber():
     """Dos parâmetros da simulação, A2 fica só com a própria economia, os próprios limites e os
     preços anunciados. A política de A3 e a população A1 não chegam ao agente."""
-    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=[PULVERIZAR]))
+    a2 = AgenteA2(PARAMETROS, modelo=ModeloFalso(roteiro=rodada(PULVERIZAR)))
     assert not any(isinstance(v, type(PARAMETROS)) for v in vars(a2).values())
     a2.decidir(1)
-    papel, sistema = a2.agente.model.conversas[0][0]
+    papel, sistema = a2.agente.model.recebidas[0][0]
     assert papel == "system" and "Você é A2" in sistema
     for interno in ["politica_inicial", "populacao_a1", "ttl", "limite_requisicoes", "fracao_ansiosa"]:
         assert interno not in sistema

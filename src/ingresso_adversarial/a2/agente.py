@@ -6,6 +6,8 @@ estruturada ``EstrategiaA2`` e memória entre rodadas. Sem modelo, decide a pol�
 
 Toda saída do LLM passa pelo guardrail. Se ela for rejeitada (ou o modelo falhar), a rejeição
 vai para o log e a política offline decide no lugar. Toda decisão registra a justificativa.
+Sem um log da orquestração, o agente cria o seu (``self.log``): a rejeição nunca fica só em
+memória.
 
 A2 só aprende pela ``ObservacaoA2``: ``observar`` recusa qualquer outra coisa, e as tools só
 devolvem o que está nela (mais a avaliação econômica que A2 faz dela). O agente também não
@@ -17,7 +19,11 @@ Uma decisão por rodada, em ordem: ``decidir(n)`` só vale depois de observar a 
 
 import json
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import Any
+
+from agno.models.base import Model
+from pydantic import BaseModel
 
 from ..config import EconomiaA2, Parametros
 from ..contratos import EstrategiaA2, ObservacaoA2
@@ -25,6 +31,7 @@ from ..eventos import Log
 from . import politica_offline
 from .avaliacao import RegistroA2, avaliar
 from .guardrail import validar
+from .limiar import mais_recente
 from .repertorio import LimitesA2, descrever_repertorio
 
 
@@ -49,14 +56,47 @@ class InformacaoA2:
         )
 
 
+class Fonte(StrEnum):
+    """Quem decidiu a estratégia da rodada."""
+
+    LLM = "llm"
+    OFFLINE = "offline"
+
+
+class Substituicao(StrEnum):
+    """Por que a política offline entrou no lugar do LLM."""
+
+    GUARDRAIL = "guardrail"  # a saída do LLM foi rejeitada
+    FALHA_MODELO = "falha_modelo"  # o modelo falhou ou não respondeu
+
+
+class DecisaoA2(BaseModel):
+    """Uma decisão de A2, como fica em memória e no log."""
+
+    rodada: int
+    fonte: Fonte
+    substituiu: Substituicao | None = None
+    estrategia: EstrategiaA2
+    problemas: list[str] = []  # o que o guardrail apontou, se rejeitou
+    erro: str | None = None  # a falha do modelo, se houve
+
+    def para_o_log(self) -> dict[str, Any]:
+        return {
+            "fonte": self.fonte.value,
+            "substituiu": self.substituiu.value if self.substituiu else None,
+            "estrategia": self.estrategia.model_dump(mode="json"),
+            "justificativa": self.estrategia.justificativa,
+        }
+
+
 def instrucoes(info: InformacaoA2) -> list[str]:
-    e = info.economia
+    economia = info.economia
     return [
         "Você é A2, um comprador adversarial (cambista) numa venda de ingressos de alta demanda. "
         "Seu objetivo é obter o máximo de ingressos de alto valor ao menor custo e risco, para revender.",
-        f"Economia: o premium custa {info.preco_premium:.0f} e revende por {e.revenda_premium:.0f}; a pista custa "
-        f"{info.preco_pista:.0f} e revende por {e.revenda_pista:.0f}. Cada conta custa {e.custo_conta:.0f}, cada "
-        f"origem (proxy) {e.custo_origem:.0f}, cada conta perdida por cancelamento {e.custo_conta_perdida:.0f}, e a "
+        f"Economia: o premium custa {info.preco_premium:.0f} e revende por {economia.revenda_premium:.0f}; a pista custa "
+        f"{info.preco_pista:.0f} e revende por {economia.revenda_pista:.0f}. Cada conta custa {economia.custo_conta:.0f}, cada "
+        f"origem (proxy) {economia.custo_origem:.0f}, cada conta perdida por cancelamento {economia.custo_conta_perdida:.0f}, e a "
         "pré-autorização de cartão, quando existe, é custo seu. Ganho = revenda − valor pago − esses custos.",
         "Você NÃO conhece as regras da plataforma. Você só vê o que a Borda respondeu ao seu bot: as categorias "
         "das respostas, os limiares que alguma resposta expôs, quantas reservas conseguiu, quantas expiraram, "
@@ -78,14 +118,20 @@ def instrucoes(info: InformacaoA2) -> list[str]:
 
 
 class AgenteA2:
-    def __init__(self, parametros: Parametros | None = None, modelo=None, log: Log | None = None, sessao: str = "a2"):
+    def __init__(
+        self,
+        parametros: Parametros | None = None,
+        modelo: Model | None = None,
+        log: Log | None = None,
+        sessao: str = "a2",
+    ):
         # Dos parâmetros da simulação, A2 fica só com o que pode saber (não os guarda inteiros).
         self.info = InformacaoA2.dos_parametros(parametros or Parametros())
         self.limites = self.info.limites
-        self.log = log
+        self.log = log if log is not None else Log()
         self.historico: list[RegistroA2] = []
-        # Cada decisão, com o que foi para o log e, se o LLM foi substituído, os problemas ou o erro.
-        self.decisoes: list[dict] = []
+        # Cada decisão e, se o LLM foi substituído, os problemas ou o erro.
+        self.decisoes: list[DecisaoA2] = []
         self.agente = self.criar_agente(modelo, sessao) if modelo is not None else None
 
     @property
@@ -102,7 +148,7 @@ class AgenteA2:
             raise TypeError(f"A2 só observa ObservacaoA2, não {type(observacao).__name__}")
         if any(r.observacao.rodada == observacao.rodada for r in self.historico):
             raise ValueError(f"A2 já observou a rodada {observacao.rodada}")
-        pendente = self.decisoes[-1]["rodada"] if len(self.decisoes) > len(self.historico) else None
+        pendente = self.decisoes[-1].rodada if len(self.decisoes) > len(self.historico) else None
         if pendente is not None and observacao.rodada != pendente:
             raise ValueError(f"A2 decidiu a rodada {pendente}, mas recebeu a observação da rodada {observacao.rodada}")
         registro = RegistroA2(observacao=observacao, avaliacao=avaliar(observacao, self.info.economia))
@@ -145,7 +191,7 @@ class AgenteA2:
     # Decisão
     # ------------------------------------------------------------------
 
-    def criar_agente(self, modelo, sessao: str):
+    def criar_agente(self, modelo: Model, sessao: str):
         from agno.agent import Agent
         from agno.db.in_memory import InMemoryDb
 
@@ -180,52 +226,43 @@ class AgenteA2:
         """Escolhe a estratégia da rodada. Uma decisão por rodada, sempre com justificativa."""
         esperada = len(self.historico) + 1
         if len(self.decisoes) > len(self.historico):
-            raise ValueError(f"A2 já decidiu a rodada {self.decisoes[-1]['rodada']}: falta observá-la")
+            raise ValueError(f"A2 já decidiu a rodada {self.decisoes[-1].rodada}: falta observá-la")
         if rodada != esperada:
             raise ValueError(f"A2 decide uma vez por rodada, em ordem: a próxima decisão é da rodada {esperada}")
 
-        offline = politica_offline.decidir(self.historico, self.limites)
-        estrategia, fonte, substituiu = offline, "offline", None
-        problemas, erro = [], None
-
+        decisao = DecisaoA2(
+            rodada=rodada, fonte=Fonte.OFFLINE, estrategia=politica_offline.decidir(self.historico, self.limites)
+        )
         if self.agente is not None:
             saida, erro = self.perguntar_ao_modelo(rodada)
             if erro is not None:
-                substituiu = "falha_modelo"
+                decisao.substituiu, decisao.erro = Substituicao.FALHA_MODELO, erro
                 self.registrar("falha_modelo_a2", rodada, erro=erro)
             else:
-                limiar = politica_offline.diagnosticar(self.historico).limiar
+                limiar = mais_recente(registro.observacao for registro in self.historico)
                 validada, problemas = validar(saida, self.limites, limiar)
                 if validada is not None:
-                    estrategia, fonte = validada, "llm"
+                    decisao.fonte, decisao.estrategia = Fonte.LLM, validada
                 else:
-                    substituiu = "guardrail"
-                    self.registrar("estrategia_rejeitada_a2", rodada, problemas=problemas, saida=texto(saida))
+                    decisao.substituiu, decisao.problemas = Substituicao.GUARDRAIL, problemas
+                    self.registrar("estrategia_rejeitada_a2", rodada, problemas=problemas, saida=saida_como_texto(saida))
 
-        decisao = {
-            "fonte": fonte,
-            "substituiu": substituiu,  # por que a política offline entrou no lugar do LLM
-            "estrategia": estrategia.model_dump(mode="json"),
-            "justificativa": estrategia.justificativa,
-        }
-        # Em memória, a rejeição também fica guardada, com ou sem log.
-        self.decisoes.append({"rodada": rodada, **decisao, "problemas": problemas, "erro": erro})
-        self.registrar("decisao_a2", rodada, **decisao)
-        return estrategia
+        self.decisoes.append(decisao)
+        self.registrar("decisao_a2", rodada, **decisao.para_o_log())
+        return decisao.estrategia
 
     def aviso_da_rodada_anterior(self) -> str:
         """Se a decisão anterior do LLM não foi executada, diz isso a ele (a memória do Agno não sabe)."""
-        if not self.decisoes or self.decisoes[-1]["substituiu"] is None:
+        if not self.decisoes or self.decisoes[-1].substituiu is None:
             return ""
         anterior = self.decisoes[-1]
-        executada = EstrategiaA2.model_validate(anterior["estrategia"])
-        resumo = executada.model_dump_json(exclude={"justificativa"})
-        if anterior["substituiu"] == "guardrail":
-            motivo = "foi rejeitada pelo guardrail (" + "; ".join(anterior["problemas"]) + ")"
+        resumo = anterior.estrategia.model_dump_json(exclude={"justificativa"})
+        if anterior.substituiu == Substituicao.GUARDRAIL:
+            motivo = "foi rejeitada pelo guardrail (" + "; ".join(anterior.problemas) + ")"
         else:
-            motivo = f"não chegou: o modelo falhou ({anterior['erro']})"
+            motivo = f"não chegou: o modelo falhou ({anterior.erro})"
         return (
-            f"Atenção: sua decisão da rodada {anterior['rodada']} {motivo} e NÃO foi executada. "
+            f"Atenção: sua decisão da rodada {anterior.rodada} {motivo} e NÃO foi executada. "
             f"O bot executou a estratégia da política offline: {resumo}. "
         )
 
@@ -240,19 +277,17 @@ class AgenteA2:
             return None, f"{type(erro).__name__}: {erro}"
         status = getattr(resposta, "status", None)
         if status is not None and getattr(status, "value", status) == "ERROR":
-            return None, f"execução do agente terminou com erro: {texto(resposta.content)}"
+            return None, f"execução do agente terminou com erro: {saida_como_texto(resposta.content)}"
         return resposta.content, None
 
-    def registrar(self, tipo: str, rodada: int, **dados) -> None:
-        if self.log is None:
-            return
+    def registrar(self, tipo: str, rodada: int, **dados: Any) -> None:
         # A decisão é tomada no início da rodada, antes do primeiro tick.
         self.log.rodada = rodada
         self.log.tick = 0
         self.log.registrar(tipo, quem="A2", **dados)
 
 
-def texto(saida: Any) -> str:
+def saida_como_texto(saida: Any) -> str:
     """A saída rejeitada, como texto, para o log."""
     if hasattr(saida, "model_dump_json"):
         return saida.model_dump_json()
