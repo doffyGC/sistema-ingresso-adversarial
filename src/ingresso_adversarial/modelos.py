@@ -1,72 +1,48 @@
-"""Escolha do modelo de LLM pelo ambiente (D3).
+"""Escolhe o modelo de linguagem dos agentes pelas variáveis de ambiente (D3).
 
-Regra da D3: Anthropic se houver ``ANTHROPIC_API_KEY``; senão, Groq (``gpt-oss-120b``) se houver
-``GROQ_API_KEY``; senão, nenhum, e os agentes usam a política offline determinística.
+Compartilhado por A2 (#10) e A3 (#11):
 
-``PROVEDOR_LLM`` força a escolha quando a regra não serve, por exemplo quando há as duas chaves
-mas só uma tem crédito: ``anthropic``, ``groq`` ou ``offline``. Vazio ou ``auto`` segue a D3.
+- com ``ANTHROPIC_API_KEY``: Claude (``MODELO_ANTHROPIC``, padrão ``claude-opus-5-5``);
+- senão, com ``GROQ_API_KEY``: Groq (``MODELO_GROQ``, padrão ``openai/gpt-oss-120b``);
+- sem chave: ``None``, e cada agente usa a sua política offline determinística.
 
-As variáveis podem vir do ambiente ou do arquivo ``.env`` na raiz do projeto (veja
-``.env.example``). O que já está definido no ambiente vale mais que o ``.env``.
-
-A orquestração (#12) pode envolver o modelo devolvido aqui com espera e nova tentativa no
-limite de requisições do provedor. Os agentes de A2 (#10) e A3 (#11) recebem o modelo pronto.
+O SDK de cada provedor só é importado quando a chave existe. Se a chave está definida mas
+o SDK não está instalado, o agente avisa no log e fica offline em vez de quebrar a rodada.
 """
 
+import logging
 import os
-from pathlib import Path
 
-MODELO_ANTHROPIC = "claude-opus-5-5"
-MODELO_GROQ = "openai/gpt-oss-120b"
-PROVEDORES = {"auto", "anthropic", "groq", "offline"}
+from agno.models.base import Model
 
-# .env fica na raiz do projeto, três pastas acima deste arquivo (src/ingresso_adversarial/).
-ARQUIVO_ENV = Path(__file__).parent.parent.parent / ".env"
+logger = logging.getLogger(__name__)
 
-
-def carregar_env(arquivo: Path = ARQUIVO_ENV) -> None:
-    """Lê as linhas ``NOME=valor`` do ``.env`` para o ambiente, sem sobrescrever o que já existe."""
-    arquivo = Path(arquivo)
-    if not arquivo.exists():
-        return
-    for linha in arquivo.read_text(encoding="utf-8").splitlines():
-        linha = linha.strip()
-        if not linha or linha.startswith("#") or "=" not in linha:
-            continue
-        nome, valor = linha.split("=", 1)
-        nome = nome.removeprefix("export ").strip()
-        valor = valor.strip().strip("'\"")
-        if nome and nome not in os.environ:
-            os.environ[nome] = valor
+MODELO_ANTHROPIC_PADRAO = "claude-opus-5-5"
+MODELO_GROQ_PADRAO = "openai/gpt-oss-120b"
 
 
-def provedor_escolhido() -> str:
-    """O provedor que a D3 (ou ``PROVEDOR_LLM``) escolhe com as variáveis atuais."""
-    pedido = (os.getenv("PROVEDOR_LLM") or "auto").strip().lower()
-    if pedido not in PROVEDORES:
-        raise ValueError(f"PROVEDOR_LLM='{pedido}' não existe; use um destes: {', '.join(sorted(PROVEDORES))}")
-    tem = {"anthropic": bool(os.getenv("ANTHROPIC_API_KEY")), "groq": bool(os.getenv("GROQ_API_KEY"))}
-    if pedido == "auto":
-        return "anthropic" if tem["anthropic"] else "groq" if tem["groq"] else "offline"
-    if pedido != "offline" and not tem[pedido]:
-        raise ValueError(f"PROVEDOR_LLM={pedido}, mas a chave {pedido.upper()}_API_KEY está vazia")
-    return pedido
-
-
-def modelo_do_ambiente(arquivo_env: Path | None = ARQUIVO_ENV):
-    """Devolve o modelo Agno do provedor escolhido, ou None para o modo offline.
-
-    ``arquivo_env=None`` não lê nenhum ``.env`` (só o ambiente).
-    """
-    if arquivo_env is not None:
-        carregar_env(arquivo_env)
-    provedor = provedor_escolhido()
-    if provedor == "anthropic":
+def _anthropic() -> Model | None:
+    try:
         from agno.models.anthropic import Claude
+    except ImportError as erro:
+        logger.warning("ANTHROPIC_API_KEY definida, mas o SDK anthropic não está instalado (%s); modo offline", erro)
+        return None
+    return Claude(id=os.environ.get("MODELO_ANTHROPIC", MODELO_ANTHROPIC_PADRAO))
 
-        return Claude(id=MODELO_ANTHROPIC, max_tokens=16000)
-    if provedor == "groq":
+
+def _groq() -> Model | None:
+    try:
         from agno.models.groq import Groq
+    except ImportError as erro:
+        logger.warning("GROQ_API_KEY definida, mas o SDK groq não está instalado (%s); modo offline", erro)
+        return None
+    return Groq(id=os.environ.get("MODELO_GROQ", MODELO_GROQ_PADRAO))
 
-        return Groq(id=MODELO_GROQ)
+
+def criar_modelo() -> Model | None:
+    """Devolve o modelo configurado no ambiente, ou ``None`` para o modo offline."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return _anthropic()
+    if os.environ.get("GROQ_API_KEY"):
+        return _groq()
     return None

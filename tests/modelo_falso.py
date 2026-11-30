@@ -1,51 +1,44 @@
-"""Modelo falso para o Agno: testa o agente sem chave de API e sem rede.
+"""Modelo falso para testar agentes Agno sem rede nem chave de API (A2 e A3).
 
-A cada rodada, o modelo primeiro chama as tools (``ler_observacao`` e ``ler_historico``),
-como as instruções pedem, e depois devolve a próxima resposta do roteiro: um dict (vira JSON),
-um texto qualquer ou uma exceção (simula o provedor falhando).
+Segue um roteiro: cada chamada ao modelo consome um passo.
 
-Por padrão ele se comporta como o Groq: sem saída estruturada nativa. Aí o agente usa uma cópia
-dele como parser, chamada sem tools; nesse papel, o falso só devolve a resposta que recebeu.
-``ModeloFalsoNativo`` se comporta como o Claude: saída estruturada nativa, sem parser.
+- ``{"tool": "nome"}``: o modelo pede para chamar a tool ``nome`` (sem argumentos);
+- uma string: o modelo responde esse texto (por exemplo, o JSON da saída estruturada);
+- uma exceção: o modelo falha com ela, como uma queda de rede.
+
+Guarda as mensagens recebidas em cada chamada (``recebidas``) para os testes conferirem o
+que chegou ao modelo: o resultado da tool, o histórico das rodadas anteriores...
 """
 
-import json
 from dataclasses import dataclass, field
+from typing import Any
 
 from agno.models.base import Model
 from agno.models.response import ModelResponse
-
-TOOLS = ["ler_observacao", "ler_historico"]
 
 
 @dataclass
 class ModeloFalso(Model):
     id: str = "modelo-falso"
     name: str = "ModeloFalso"
-    provider: str = "Falso"
-    roteiro: list = field(default_factory=list)
-    chamar_tools: bool = True
-    conversas: list = field(default_factory=list)  # as mensagens recebidas em cada chamada
-    resultados_tools: list = field(default_factory=list)  # o que as tools devolveram
+    provider: str = "testes"
+    roteiro: list[Any] = field(default_factory=list)
+    recebidas: list[list[tuple[str, str]]] = field(default_factory=list)
 
-    def invoke(self, messages=None, tools=None, **kwargs) -> ModelResponse:
-        ultima = messages[-1]
-        if not tools:  # papel de parser: a resposta do modelo principal já é o JSON
-            return ModelResponse(role="assistant", content=str(ultima.content))
-        self.conversas.append([(m.role, str(m.content)) for m in messages])
-        if ultima.role == "tool":
-            self.resultados_tools.append(str(ultima.content))
-        if self.chamar_tools and ultima.role == "user":
-            chamadas = [
-                {"id": f"t{len(self.conversas)}-{n}", "type": "function", "function": {"name": nome, "arguments": "{}"}}
-                for n, nome in enumerate(TOOLS)
-            ]
-            return ModelResponse(role="assistant", tool_calls=chamadas)
-        resposta = self.roteiro.pop(0)
-        if isinstance(resposta, Exception):
-            raise resposta
-        conteudo = resposta if isinstance(resposta, str) else json.dumps(resposta, ensure_ascii=False)
-        return ModelResponse(role="assistant", content=conteudo)
+    def invoke(self, messages, assistant_message, *args, **kwargs) -> ModelResponse:
+        self.recebidas.append([(m.role, str(m.content)) for m in messages])
+        if not self.roteiro:
+            raise AssertionError("o modelo falso foi chamado mais vezes do que o roteiro prevê")
+        passo = self.roteiro.pop(0)
+        if isinstance(passo, Exception):
+            raise passo
+        resposta = ModelResponse(role="assistant")
+        if isinstance(passo, dict):
+            chamada = {"name": passo["tool"], "arguments": "{}"}
+            resposta.tool_calls = [{"id": f"chamada-{len(self.recebidas)}", "type": "function", "function": chamada}]
+        else:
+            resposta.content = passo
+        return resposta
 
     async def ainvoke(self, *args, **kwargs) -> ModelResponse:
         return self.invoke(*args, **kwargs)
@@ -61,9 +54,3 @@ class ModeloFalso(Model):
 
     def _parse_provider_response_delta(self, response) -> ModelResponse:
         return response
-
-
-@dataclass
-class ModeloFalsoNativo(ModeloFalso):
-    supports_native_structured_outputs: bool = True
-
