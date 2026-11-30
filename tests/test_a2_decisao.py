@@ -3,13 +3,15 @@
 import pytest
 
 from ingresso_adversarial import carregar_parametros
-from ingresso_adversarial.a2 import REPERTORIO, LimitesA2, RegistroA2, avaliar, decidir_offline, validar
+from ingresso_adversarial.a2 import REPERTORIO, LimiarVisto, LimitesA2, RegistroA2, avaliar, decidir_offline, validar
 from ingresso_adversarial.a2.politica_offline import Sinais, calibrar
 from ingresso_adversarial.contratos import EstrategiaA2, ObservacaoA2, TipoEstrategiaA2
 
 T = TipoEstrategiaA2
 PARAMETROS = carregar_parametros()
 LIMITES = LimitesA2.dos_parametros(PARAMETROS)
+POR_ORIGEM = LimiarVisto(maximo=30, janela=60, por="origem")
+POR_CONTA = LimiarVisto(maximo=30, janela=60, por="conta")
 
 
 def registro(tipo=T.INTENSIVO, ganho=None, **campos):
@@ -38,10 +40,21 @@ def test_repertorio_cobre_todos_os_tipos_e_liga_ao_t1():
     assert "linha de base" in REPERTORIO[T.REGULAR].origem_t1
 
 
+def test_cada_tipo_traz_as_proprias_regras_e_parametros():
+    """O que é próprio de um tipo fica na entrada dele: as regras do guardrail, o texto que vai
+    para as instruções e os parâmetros com que a política offline começa."""
+    for entrada in REPERTORIO.values():
+        assert entrada.regras
+        assert entrada.descrever_regras(LIMITES).startswith(entrada.tipo.value)
+        base = EstrategiaA2(tipo=entrada.tipo, justificativa="ok", **entrada.parametros_base(LIMITES))
+        assert entrada.problemas(base, LIMITES) == []
+
+
+@pytest.mark.parametrize("limiar", [POR_ORIGEM, POR_CONTA], ids=["por origem", "por conta"])
 @pytest.mark.parametrize("tipo", list(T))
-def test_a_calibragem_offline_de_cada_tipo_passa_no_guardrail(tipo):
-    parametros, _ = calibrar(tipo, Sinais(limiar={"maximo": 30, "janela": 60, "por": "origem"}, limite_reservas=True), LIMITES)
-    estrategia, problemas = validar(EstrategiaA2(tipo=tipo, justificativa="ok", **parametros), LIMITES)
+def test_a_calibragem_offline_de_cada_tipo_passa_no_guardrail(tipo, limiar):
+    parametros, _ = calibrar(tipo, Sinais(limiar=limiar, limite_reservas=True), LIMITES)
+    estrategia, problemas = validar(EstrategiaA2(tipo=tipo, justificativa="ok", **parametros), LIMITES, limiar)
     assert problemas == [] and estrategia is not None
 
 
@@ -62,6 +75,8 @@ def test_a_calibragem_offline_de_cada_tipo_passa_no_guardrail(tipo):
         ({"tipo": "PAGAR_FRACAO", "fracao_pagamento": 1.0}, "PAGAR_FRACAO"),
         ({"tipo": "OCUPAR_FILA"}, "entrar_fila"),
         ({"tipo": "COMPRAR", "fracao_pagamento": 0.5}, "COMPRAR"),
+        ({"tipo": "COMPRAR", "entrar_fila": True}, "entrar_fila=false"),
+        ({"tipo": "COMPRAR", "monitorar_disponibilidade": True}, "monitorar_disponibilidade=false"),
         ({"tipo": "BOTNET"}, "tipo"),
         ({"num_contas": 0}, "num_contas"),
     ],
@@ -83,10 +98,10 @@ def test_guardrail_rejeita_saida_fora_do_schema(saida):
     "limiar, origens, rpm, aceita",
     [
         (None, 2, 600, True),  # sem 429 visto, A2 não sabe de limiar nenhum
-        ({"maximo": 30, "janela": 60, "por": "origem"}, 10, 240, True),  # 24 req/min por origem
-        ({"maximo": 30, "janela": 60, "por": "origem"}, 2, 600, False),  # 300 req/min por origem
-        ({"maximo": 30, "janela": 60, "por": "conta"}, 1, 240, True),  # 24 req/min em cada uma das 10 contas
-        ({"maximo": 30, "janela": 60, "por": "conta"}, 10, 600, False),  # 60 req/min por conta
+        (POR_ORIGEM, 10, 240, True),  # 24 req/min por origem
+        (POR_ORIGEM, 2, 600, False),  # 300 req/min por origem
+        (POR_CONTA, 1, 240, True),  # 24 req/min em cada uma das 10 contas
+        (POR_CONTA, 10, 600, False),  # 60 req/min por conta
     ],
 )
 def test_pulverizar_fica_abaixo_do_limiar_ja_visto(limiar, origens, rpm, aceita):
@@ -96,6 +111,31 @@ def test_pulverizar_fica_abaixo_do_limiar_ja_visto(limiar, origens, rpm, aceita)
     }
     estrategia, problemas = validar(e, LIMITES, limiar)
     assert (estrategia is not None) == aceita, problemas
+
+
+@pytest.mark.parametrize(
+    "estrategia",
+    [
+        {"tipo": "INTENSIVO", "num_contas": 5, "requisicoes_por_minuto": 600},  # 600 req/min numa origem
+        {"tipo": "COMPRAR", "num_contas": 10, "clusters_distintos": 10, "origens_distintas": 2, "requisicoes_por_minuto": 120},
+        {"tipo": "OCUPAR_FILA", "num_contas": 10, "origens_distintas": 1, "requisicoes_por_minuto": 240, "entrar_fila": True},
+    ],
+    ids=lambda e: e["tipo"],
+)
+def test_nenhum_tipo_passa_do_limiar_ja_visto(estrategia):
+    """Acima do limiar revelado por um 429, as requisições só levam 429, seja qual for o tipo."""
+    e = {**estrategia, "justificativa": "ok"}
+    assert validar(e, LIMITES) == (EstrategiaA2(**e), [])  # sem 429 visto, passa
+    validada, problemas = validar(e, LIMITES, POR_ORIGEM)
+    assert validada is None and any("limiar" in p for p in problemas), problemas
+
+
+def test_limiar_so_sai_do_detalhe_de_um_429():
+    assert LimiarVisto.do_detalhe({"maximo": 30, "janela": 60, "por": "origem"}) == POR_ORIGEM
+    assert LimiarVisto.do_detalhe({"limite_por_conta": 4}) is None  # o detalhe de LIMITE_INGRESSOS
+    assert POR_ORIGEM.por_minuto == 30
+    e = EstrategiaA2(tipo=T.PULVERIZAR_CONTAS, num_contas=10, origens_distintas=4, requisicoes_por_minuto=120)
+    assert POR_ORIGEM.ritmo(e) == 30 and POR_CONTA.ritmo(e) == 12
 
 
 def test_guardrail_aceita_json_e_objeto():

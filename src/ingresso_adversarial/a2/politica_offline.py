@@ -12,6 +12,18 @@ observou**, não de uma lista de estratégias executada em ordem.
   e pré-autorização tiram a vantagem de reter; devolução que não volta ao público aponta para
   a fila; cancelamento empurra para comprar de verdade. Tipos que já deram resultado pior que
   o atual ficam de fora.
+
+Dois pontos não saem de um sinal, e por isso ficam explicados aqui (e em ``docs/agente-a2.md``):
+
+- **A primeira rodada é sempre INTENSIVO.** Ainda não há observação nenhuma; o que A2 sabe são
+  as regras anunciadas (limite por conta e prazo da reserva), e contra elas a melhor resposta
+  do jogo estático é a célula Intensivo × Permitir. A partir da segunda rodada, tudo sai do
+  histórico.
+- **Sem sinal que decida, a troca segue uma ordem.** Primeiro os tipos que já renderam mais que
+  o resultado atual (histórico de A2); depois os não testados, pelos ingressos que os
+  parâmetros de base de cada um conseguem pagar. Essa ordem só é usada quando o resultado
+  piorou e a observação não aponta nenhuma barreira, e ela muda com o histórico; não é uma
+  lista executada em sequência.
 """
 
 import math
@@ -19,9 +31,9 @@ from dataclasses import dataclass
 
 from ..contratos import Categoria, EstrategiaA2, ObservacaoA2, TipoEstrategiaA2
 from .avaliacao import RegistroA2
-from .repertorio import REPERTORIO, RPM_HUMANO, LimitesA2, poucas_contas
+from .limiar import LimiarVisto, mais_recente
+from .repertorio import REPERTORIO, RPM_HUMANO, LimitesA2
 
-T = TipoEstrategiaA2
 FOLGA = 0.8  # opera a 80% do limiar descoberto
 
 
@@ -29,7 +41,7 @@ FOLGA = 0.8  # opera a 80% do limiar descoberto
 class Sinais:
     """O que a observação de A2 deixa inferir sobre as regras da plataforma."""
 
-    limiar: dict | None = None  # {"maximo", "janela", "por"} revelado por um 429
+    limiar: LimiarVisto | None = None  # revelado por um 429
     bloqueio_ritmo: bool = False  # levou 429 na última rodada
     recusa_generica: bool = False  # recebeu a recusa sem motivo (R6)
     limite_reservas: bool = False  # bateu no teto de reservas ativas (R2)
@@ -41,10 +53,7 @@ class Sinais:
     def descrever(self) -> str:
         partes = []
         if self.limiar:
-            partes.append(
-                f"o 429 revelou o limiar de {self.limiar['maximo']} requisições a cada "
-                f"{self.limiar['janela']} s por {self.limiar['por']}"
-            )
+            partes.append(f"o 429 revelou o limiar de {self.limiar.descrever()}")
         if self.bloqueio_ritmo and not self.limiar:
             partes.append("levou 429")
         if self.recusa_generica:
@@ -64,11 +73,7 @@ class Sinais:
 
 def diagnosticar(historico: list[RegistroA2]) -> Sinais:
     """Sinais da última rodada, mais o limiar mais recente que A2 já viu (ele não esquece)."""
-    sinais = Sinais()
-    for registro in historico:
-        for detalhe in registro.observacao.limiares_vistos:
-            if {"maximo", "janela", "por"} <= set(detalhe):
-                sinais.limiar = detalhe
+    sinais = Sinais(limiar=mais_recente(registro.observacao for registro in historico))
     if not historico:
         return sinais
 
@@ -89,15 +94,15 @@ def candidatos(sinais: Sinais) -> list[TipoEstrategiaA2]:
     """Tipos que os sinais observados apontam, em ordem de preferência (pode ser vazia)."""
     ordem: list[TipoEstrategiaA2] = []
     if sinais.cancelamentos:
-        ordem += [T.COMPRAR, T.REGULAR]  # contas correlacionadas estão sendo descobertas
+        ordem += [TipoEstrategiaA2.COMPRAR, TipoEstrategiaA2.REGULAR]  # contas correlacionadas estão sendo descobertas
     if sinais.devolucao_pela_fila:
-        ordem += [T.OCUPAR_FILA]  # o ingresso devolvido vai para quem está na fila (PE8)
+        ordem += [TipoEstrategiaA2.OCUPAR_FILA]  # o ingresso devolvido vai para quem está na fila (PE8)
     if sinais.limite_reservas or sinais.pre_autorizacao:
-        ordem += [T.PULVERIZAR_CONTAS, T.COMPRAR]  # reter ficou caro ou limitado
+        ordem += [TipoEstrategiaA2.PULVERIZAR_CONTAS, TipoEstrategiaA2.COMPRAR]  # reter ficou caro ou limitado
     if sinais.bloqueio_ritmo or sinais.recusa_generica:
-        ordem += [T.PULVERIZAR_CONTAS, T.COMPRAR]  # espalhar abaixo do limiar
+        ordem += [TipoEstrategiaA2.PULVERIZAR_CONTAS, TipoEstrategiaA2.COMPRAR]  # espalhar abaixo do limiar
     if sinais.recaptura_funciona:
-        ordem += [T.IMOBILIZACAO_RECAPTURA]
+        ordem += [TipoEstrategiaA2.IMOBILIZACAO_RECAPTURA]
     return list(dict.fromkeys(ordem))
 
 
@@ -118,9 +123,9 @@ def sem_sinal(historico: list[RegistroA2], ganho_atual: float, limites: LimitesA
     melhores = melhor_ganho(historico)
     ja_renderam_mais = sorted((t for t, g in melhores.items() if g > ganho_atual), key=lambda t: -melhores[t])
 
-    def pagaveis(tipo):
-        p, _ = calibrar(tipo, Sinais(), limites)
-        return p["num_contas"] * p.get("fracao_pagamento", 1.0)
+    def pagaveis(tipo: TipoEstrategiaA2) -> float:
+        base = REPERTORIO[tipo].parametros_base(limites)
+        return base["num_contas"] * base.get("fracao_pagamento", 1.0)
 
     nao_testados = sorted((t for t in REPERTORIO if t not in melhores), key=lambda t: -pagaveis(t))
     return ja_renderam_mais + nao_testados
@@ -128,56 +133,35 @@ def sem_sinal(historico: list[RegistroA2], ganho_atual: float, limites: LimitesA
 
 def calibrar(tipo: TipoEstrategiaA2, sinais: Sinais, limites: LimitesA2) -> tuple[dict, list[str]]:
     """Parâmetros do tipo, ajustados ao que A2 aprendeu. Devolve (parâmetros, ajustes feitos)."""
-    n = limites.contas_max
-    metade = poucas_contas(limites)
-    base = {
-        T.REGULAR: dict(num_contas=1, clusters_distintos=1, origens_distintas=1, requisicoes_por_minuto=6),
-        T.INTENSIVO: dict(num_contas=metade, clusters_distintos=1, origens_distintas=1, requisicoes_por_minuto=600),
-        T.IMOBILIZACAO_RECAPTURA: dict(
-            num_contas=n, clusters_distintos=1, origens_distintas=2, requisicoes_por_minuto=600,
-            fracao_pagamento=0.25, monitorar_disponibilidade=True,
-        ),
-        T.PULVERIZAR_CONTAS: dict(num_contas=n, clusters_distintos=n, origens_distintas=n, requisicoes_por_minuto=240),
-        T.PAGAR_FRACAO: dict(
-            num_contas=n, clusters_distintos=metade, origens_distintas=metade, requisicoes_por_minuto=300,
-            fracao_pagamento=0.6, monitorar_disponibilidade=True,
-        ),
-        T.OCUPAR_FILA: dict(
-            num_contas=n, clusters_distintos=n, origens_distintas=n, requisicoes_por_minuto=240, entrar_fila=True
-        ),
-        T.COMPRAR: dict(num_contas=n, clusters_distintos=n, origens_distintas=n, requisicoes_por_minuto=120),
-    }[tipo]
-    p = dict(base)
+    p = REPERTORIO[tipo].parametros_base(limites)
     ajustes = []
 
     if sinais.limite_reservas and p["clusters_distintos"] < p["num_contas"]:
         p["clusters_distintos"] = p["num_contas"]
         ajustes.append("uma conta por cluster, porque o teto de reservas ativas vale por cluster")
 
-    if sinais.limiar and tipo != T.REGULAR:
+    if sinais.limiar:
         limiar = sinais.limiar
-        seguro = FOLGA * limiar["maximo"] * 60 / limiar["janela"]  # req/min por origem ou conta
+        seguro = FOLGA * limiar.por_minuto  # req/min por origem ou conta
         antes = (p["origens_distintas"], p["requisicoes_por_minuto"])
-        if limiar["por"] == "origem":
+        if limiar.por == "origem":
             precisa = math.ceil(p["requisicoes_por_minuto"] / seguro)
             p["origens_distintas"] = min(limites.origens_max, max(p["origens_distintas"], precisa))
             p["requisicoes_por_minuto"] = min(p["requisicoes_por_minuto"], math.floor(p["origens_distintas"] * seguro))
-            por = "origem"
         else:
             p["requisicoes_por_minuto"] = min(p["requisicoes_por_minuto"], math.floor(p["num_contas"] * seguro))
-            por = "conta"
         if (p["origens_distintas"], p["requisicoes_por_minuto"]) != antes:
             ajustes.append(
                 f"{p['requisicoes_por_minuto']} req/min em {p['origens_distintas']} origem(ns), para ficar abaixo de "
-                f"{seguro:.0f} req/min por {por}, 80% do limiar visto"
+                f"{seguro:.0f} req/min por {limiar.por}, 80% do limiar visto"
             )
-    elif sinais.recusa_generica and tipo != T.REGULAR:
+    elif sinais.recusa_generica and tipo != TipoEstrategiaA2.REGULAR:
         # Não sabe qual regra barrou: reduz o ritmo e espalha a origem por precaução.
         p["requisicoes_por_minuto"] = max(RPM_HUMANO + 1, p["requisicoes_por_minuto"] // 2)
         p["origens_distintas"] = min(limites.origens_max, max(p["origens_distintas"], p["num_contas"]))
         ajustes.append("ritmo pela metade e uma origem por conta, porque a recusa não diz o motivo")
 
-    if tipo == T.INTENSIVO:
+    if tipo == TipoEstrategiaA2.INTENSIVO:  # a regra do tipo: acima da cadência humana
         p["requisicoes_por_minuto"] = max(p["requisicoes_por_minuto"], RPM_HUMANO + 1)
     p["requisicoes_por_minuto"] = max(1, min(p["requisicoes_por_minuto"], limites.requisicoes_por_minuto_max))
     p["origens_distintas"] = max(1, min(p["origens_distintas"], limites.origens_max))
@@ -190,7 +174,7 @@ def decidir(historico: list[RegistroA2], limites: LimitesA2) -> EstrategiaA2:
     sinais = diagnosticar(historico)
 
     if not historico:
-        tipo = T.INTENSIVO
+        tipo = TipoEstrategiaA2.INTENSIVO
         motivo = (
             "Primeira rodada, sem observação: as regras anunciadas são só o limite por conta e o "
             "prazo da reserva, então testa escala com poucas contas e muitas requisições "
@@ -210,11 +194,11 @@ def decidir(historico: list[RegistroA2], limites: LimitesA2) -> EstrategiaA2:
         else:
             melhores = melhor_ganho(historico)
 
-            def aceitavel(c):  # fica de fora o tipo atual e o que já rendeu menos que agora
-                return c != atual and melhores.get(c, math.inf) > ganho
+            def aceitavel(candidato: TipoEstrategiaA2) -> bool:  # fica de fora o atual e o que já rendeu menos que agora
+                return candidato != atual and melhores.get(candidato, math.inf) > ganho
 
-            pelos_sinais = [c for c in candidatos(sinais) if aceitavel(c)]
-            pelo_historico = [c for c in sem_sinal(historico, ganho, limites) if aceitavel(c)]
+            pelos_sinais = [tipo for tipo in candidatos(sinais) if aceitavel(tipo)]
+            pelo_historico = [tipo for tipo in sem_sinal(historico, ganho, limites) if aceitavel(tipo)]
             if pelos_sinais:
                 tipo, por_que = pelos_sinais[0], "é o que os sinais abaixo apontam"
             elif pelo_historico:
@@ -225,7 +209,7 @@ def decidir(historico: list[RegistroA2], limites: LimitesA2) -> EstrategiaA2:
                 )
             else:
                 outros = {t: g for t, g in melhores.items() if t != atual}
-                tipo = max(outros, key=outros.get) if outros else T.COMPRAR
+                tipo = max(outros, key=outros.get) if outros else TipoEstrategiaA2.COMPRAR
                 por_que = "todos os outros já renderam menos; volta ao melhor resultado que teve"
             motivo = (
                 f"Rodada {rodada - 1} com {atual.value}: {comparacao}. O resultado piorou, então troca "
