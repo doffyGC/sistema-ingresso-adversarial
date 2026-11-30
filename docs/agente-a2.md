@@ -18,43 +18,42 @@ Seguindo o D1 (opção A), o trabalho é dividido em duas partes:
 from ingresso_adversarial import carregar_parametros
 from ingresso_adversarial.a2 import AgenteA2, BotA2
 from ingresso_adversarial.eventos import Log
-from ingresso_adversarial.modelos import modelo_do_ambiente
-from ingresso_adversarial.simulacao import executar_rodada
+from ingresso_adversarial.modelos import criar_modelo
+from ingresso_adversarial.simulacao import executar_abertura, montar_resultado
 
 parametros = carregar_parametros()
 log = Log()
-a2 = AgenteA2(parametros, modelo=modelo_do_ambiente(), log=log)  # modelo None = modo offline
+a2 = AgenteA2(parametros, modelo=criar_modelo(), log=log)  # modelo None = modo offline
 
 for numero in range(1, parametros.simulacao.rodadas + 1):
-    estrategia = a2.decidir(numero)                                # uma decisão por rodada
-    resultado = executar_rodada(numero, politica, estrategia, BotA2(estrategia), parametros, 42, log)
-    a2.observar(resultado.observacao_a2)                           # A2 só vê a ObservacaoA2
+    estrategia = a2.decidir(numero)                          # uma decisão por rodada
+    abertura = executar_abertura(numero, politica, BotA2(estrategia), parametros, 42, log)
+    # ... a moderação de A3 (#11) entra aqui, antes de montar o resultado
+    resultado = montar_resultado(abertura, politica, estrategia)
+    a2.observar(resultado.observacao_a2)                     # A2 só vê a ObservacaoA2
 ```
 
-A `politica` de cada rodada vem de A3 (#11), e o laço completo é da orquestração (#12).
+A `politica` de cada rodada vem de A3 (#11), e o laço completo é da orquestração (#12). Se não
+houver moderação, `executar_rodada` faz as duas etapas de uma vez.
 
 ## Arquivos (`src/ingresso_adversarial/a2/`)
 
 | Arquivo | O que faz |
 |---|---|
-| `repertorio.py` | As sete estratégias, ligadas aos pontos de exploração do T1, e as regras de coerência dos parâmetros |
+| `repertorio.py` | As sete estratégias, ligadas aos pontos de exploração do T1. Cada entrada traz as próprias regras de coerência e os parâmetros com que a política offline começa |
+| `limiar.py` | `LimiarVisto`: o limite de requisições que um 429 revelou, e o ritmo de uma estratégia no critério dele |
 | `bot.py` | `BotA2`: executa a estratégia tick a tick, no formato `Participante` da rodada (#9) |
 | `avaliacao.py` | O ganho da rodada do ponto de vista de A2, só a partir da `ObservacaoA2` |
 | `guardrail.py` | Rejeita saída fora do schema, tipo fora do repertório e parâmetros inválidos |
 | `politica_offline.py` | Decide sem LLM, de forma determinística, a partir do que A2 observou |
-| `agente.py` | `AgenteA2`: agente Agno com tools, saída estruturada e memória; registra cada decisão no log |
+| `agente.py` | `AgenteA2`: agente Agno com tools, saída estruturada e memória; registra cada `DecisaoA2` no log |
 
 ### Provedor (D3)
 
-A escolha do provedor fica em `src/ingresso_adversarial/modelos.py`. Pela D3, é Anthropic
-(`claude-opus-5-5`) se houver `ANTHROPIC_API_KEY`, senão Groq (`openai/gpt-oss-120b`) se houver
-`GROQ_API_KEY`, senão nenhum (modo offline). O agente de A3 (#11) pode usar a mesma função.
-
-- As variáveis podem vir do ambiente ou do `.env` na raiz (copie o `.env.example`). O que já
-  está no ambiente vale mais que o `.env`.
-- `PROVEDOR_LLM` força a escolha (`anthropic`, `groq` ou `offline`) quando a regra da D3 não
-  serve. Por exemplo, com as duas chaves no `.env` e crédito só no Groq, use `PROVEDOR_LLM=groq`.
-  Pedir um provedor sem a chave dele é erro, e não cai em outro em silêncio.
+A escolha do provedor é `criar_modelo()`, em `src/ingresso_adversarial/modelos.py`, a mesma
+do agente de A3 (#11). Pela D3, é Anthropic (`claude-opus-5-5`) se houver `ANTHROPIC_API_KEY`,
+senão Groq (`openai/gpt-oss-120b`) se houver `GROQ_API_KEY`, senão nenhum (modo offline). As
+chaves vêm do ambiente.
 
 ## Repertório
 
@@ -71,16 +70,21 @@ A escolha do provedor fica em `src/ingresso_adversarial/modelos.py`. Pela D3, é
 O `REGULAR` é a única estratégia sem ponto de exploração, e de propósito: é a linha de base com
 que A2 mede quanto a exploração rende a mais.
 
-O guardrail confere a coerência entre o tipo e os parâmetros:
+O guardrail confere a coerência entre o tipo e os parâmetros. As regras ficam na entrada de
+cada tipo no `REPERTORIO`, e o mesmo texto vai para as instruções do agente. Por exemplo:
 
-- `PAGAR_FRACAO` com `fracao_pagamento = 1`, por exemplo, não é a estratégia que diz ser e é
-  rejeitada;
+- `PAGAR_FRACAO` com `fracao_pagamento = 1` não é a estratégia que diz ser e é rejeitada;
 - `INTENSIVO` usa no máximo metade de `contas_a2_max` (poucas contas);
-- `PULVERIZAR_CONTAS` precisa ficar abaixo do limiar que um 429 já revelou a A2, se revelou.
-  O critério é o ritmo por origem, ou por conta, conforme o limiar.
+- `COMPRAR` paga tudo e compra pela lista: não entra na fila nem monitora a disponibilidade.
 
-Também confere os limites de infraestrutura: até `contas_a2_max` contas (D4), `origens_max`
-origens e `requisicoes_por_minuto_max`, em `[a2]` de `config/parametros.toml`.
+Duas regras valem para todos os tipos:
+
+- os limites de infraestrutura: até `contas_a2_max` contas (D4), `origens_max` origens e
+  `requisicoes_por_minuto_max`, em `[a2]` de `config/parametros.toml`;
+- o limiar que um 429 já revelou a A2, se revelou. Acima dele, as requisições só levam 429. O
+  critério é o ritmo por origem, ou por conta, conforme o limiar (`LimiarVisto`).
+
+Incluir um tipo é incluir uma entrada no `REPERTORIO`: descrição, regras e parâmetros de base.
 
 ## O bot
 
@@ -97,7 +101,11 @@ respostas mostram, como um script faria:
   reserva, o teto é por conta; se não tinha, é do cluster. O bot passa a respeitar o teto em vez
   de insistir;
 - uma reserva que expira devolve o ingresso num instante que o bot conhece (PE3). Quem monitora
-  a disponibilidade tenta reservá-lo de novo na hora.
+  a disponibilidade tenta reservá-lo de novo na hora;
+- com R6, a recusa ao pagar também não diz o motivo: pode ser um 429 ou uma reserva que já não
+  vale. O bot tenta de novo no máximo três vezes, com espera de 10 e depois 20 ticks, e o
+  ingresso cujo pagamento foi recusado não volta aos alvos da recaptura. O 429 explícito (R6
+  desligado) só adia a tentativa para o tick seguinte.
 
 O ritmo é o de `requisicoes_por_minuto`: o bot acumula `rpm / 60` requisições por tick e não
 passa disso. As origens são usadas em rodízio, e as contas são distribuídas entre os clusters.
@@ -112,12 +120,31 @@ ganho = revenda dos ingressos comprados − valor pago
 ```
 
 Os preços de revenda e os custos estão em `[a2]` de `config/parametros.toml`. São ilustrativos,
-como no T1. O ganho também vai para `Indicadores.ganho_a2`, para a análise (#13).
+como no T1. A conta fica em `EconomiaA2` (`receita` e `custo`), usada pela avaliação de A2 e
+pelos indicadores.
 
 Para isso, a `ObservacaoA2` ganhou quatro campos opcionais: `comprados_por_setor` e
 `valor_pago` (o setor vem da lista de disponíveis que o próprio bot consultou; o valor, da
 resposta do pagamento), `contas_cadastradas` e `origens_usadas`. Tudo sai das respostas que o
-bot recebeu.
+bot recebeu. O campo `contas_canceladas`, que já existia, passa a contar as contas de A2 com
+venda cancelada na rodada: quem tem a venda cancelada perde o ingresso e é avisado, então A2
+sabe quais contas foram atingidas, mas não por quê. Para os cancelamentos da moderação de A3
+entrarem, a orquestração monta o resultado depois dela (ver "Como usar").
+
+### A estimativa de A2 e o `ganho_a2` dos indicadores
+
+A avaliação acima é a **estimativa** de A2: é com ela que ele decide. `Indicadores.ganho_a2`,
+que vai para a análise (#13), usa a mesma conta com a verdade da rodada
+(`simulacao/indicadores.py::ganho_real_a2`): o setor real de cada ingresso que terminou com
+A2, tudo o que ele pagou (a venda cancelada não é reembolsada), as contas cadastradas, as
+origens usadas e as pré-autorizações. As duas diferem quando A2 não vê tudo:
+
+- um ingresso que veio da fila não passou pela lista, então A2 não sabe o setor
+  (`Setor.DESCONHECIDO`) e o avalia como pista, o mais barato;
+- um ingresso cancelado continua na conta de A2 como comprado, mas não rende revenda.
+
+Sem fila nem cancelamento, a estimativa e o ganho real coincidem (há um teste para cada caso).
+A simulação não importa nada de `a2/`.
 
 ## Decisão
 
@@ -126,7 +153,9 @@ bot recebeu.
 Roda sem chave de API e substitui o LLM quando o guardrail rejeita a saída dele.
 
 - **Primeira rodada:** `INTENSIVO` com poucas contas. Sem observação, as regras anunciadas
-  são só o limite por conta e o prazo; é a célula Intensivo × Permitir do jogo estático.
+  são só o limite por conta e o prazo; é a célula Intensivo × Permitir do jogo estático. É a
+  única escolha que não sai de um sinal, porque ainda não há nada observado; a partir da
+  segunda rodada, tudo sai do histórico.
 - **O ganho não caiu:** mantém o tipo e recalibra os parâmetros pelo que aprendeu. Se um 429
   revelou o limiar, por exemplo, opera a 80% dele, com mais origens.
 - **O ganho caiu** (ou a primeira rodada deu prejuízo): troca de tipo. O tipo novo sai dos
@@ -141,10 +170,14 @@ Roda sem chave de API e substitui o LLM quando o guardrail rejeita a saída dele
 | Recapturas | A devolução é pública e previsível (PE3) | `IMOBILIZACAO_RECAPTURA` |
 
 Tipos que já renderam menos que o resultado atual ficam de fora. Quando nenhum sinal decide, a
-ordem também sai do que A2 já viu, não de uma lista fixa: primeiro os tipos que já renderam mais
-que o resultado atual, do melhor para o pior; depois os que A2 ainda não testou, pelos ingressos
-que cada um consegue pagar (contas × fração paga). A justificativa registra a comparação de
-ganhos, por que o tipo foi escolhido, os sinais vistos e os ajustes feitos.
+troca segue uma ordem: primeiro os tipos que já renderam mais que o resultado atual, do melhor
+para o pior; depois os que A2 ainda não testou, pelos ingressos que os parâmetros de base de
+cada um conseguem pagar (contas × fração paga). Essa ordem só entra quando o resultado piorou e
+a observação não aponta nenhuma barreira, e ela muda com o histórico; não é uma lista
+executada em sequência. Ainda assim, entre os tipos não testados, a posição de cada um vem dos
+parâmetros de base, que são fixos. É a parte da política offline que menos sai da observação,
+e a justificativa diz quando foi ela que decidiu ("nenhum sinal decide"). A justificativa
+também registra a comparação de ganhos, os sinais vistos e os ajustes feitos.
 
 A troca acontece em qualquer queda, como a issue pede. Uma queda pequena (por exemplo, só o
 custo da pré-autorização) também troca; uma tolerância evitaria trocas por ruído, mas mudaria a
@@ -185,17 +218,18 @@ O agente segue duas regras de acesso e ordem:
 
 Toda decisão gera um evento `decisao_a2` (quem `A2`, tick 0 da rodada) com:
 
-- `fonte`: `llm` ou `offline`;
-- `substituiu`: `null`, `guardrail` ou `falha_modelo` (por que a política offline entrou no lugar
-  do LLM);
+- `fonte`: `llm` ou `offline` (`Fonte`);
+- `substituiu`: `null`, `guardrail` ou `falha_modelo` (`Substituicao`: por que a política
+  offline entrou no lugar do LLM);
 - `estrategia` e `justificativa`.
 
-Com ou sem log, `AgenteA2.decisoes` guarda cada decisão em memória, inclusive os problemas
+Sem um log da orquestração, o agente cria o seu (`AgenteA2.log`), e a rejeição vai para ele: ela
+nunca fica só em memória. `AgenteA2.decisoes` guarda cada `DecisaoA2`, inclusive os problemas
 apontados pelo guardrail ou o erro do provedor.
 
 ## Exemplo: três rodadas com o Groq
 
-Validação com a chave real (`PROVEDOR_LLM=groq`, semente 42), com A3 endurecendo a política à mão.
+Validação com a chave real do Groq (semente 42), com A3 endurecendo a política à mão.
 As três decisões vieram do LLM, sem nenhuma substituição:
 
 | Rodada | Política de A3 | Decisão do LLM | Ingressos de A2 (premium) | Ganho de A2 |
@@ -250,16 +284,20 @@ Estas observações interessam a A3 (#11) e à análise (#13):
   rejeita justificativa vazia.
 - **A política offline muda de estratégia quando o resultado piora:**
   `test_criterio_politica_offline_muda_de_estrategia_quando_o_resultado_piora`.
-- **Teste de fumaça do agente com modelo falso:** `tests/modelo_falso.py` simula o modelo no
-  Agno, chama as tools e devolve a saída do roteiro, sem chave e sem rede. Simula os dois
-  caminhos: sem saída estruturada nativa, como o Groq (com parser), e com ela, como o Claude.
+- **Teste de fumaça do agente com modelo falso:** `tests/modelo_falso.py` (o mesmo de A3)
+  simula o modelo no Agno seguindo um roteiro: cada passo chama uma tool ou devolve uma
+  resposta, sem chave e sem rede. Os testes simulam os dois caminhos: sem saída estruturada
+  nativa, como o Groq (com parser), e com ela, como o Claude.
 
 Os testes estão em `tests/test_a2_bot.py`, `tests/test_a2_decisao.py`, `tests/test_a2_agente.py`
-e `tests/test_modelos.py` (escolha do provedor e leitura do `.env`).
+e `tests/test_modelos.py` (escolha do provedor).
 
 ## Limitações
 
 - O modo LLM foi validado com o Groq real em três rodadas. O Claude não foi testado com chave
   real. A espera e nova tentativa no limite de requisições do provedor fica para a #12.
 - Os preços de revenda e os custos são ilustrativos.
-- `contas_canceladas` fica em 0 até a Borda avisar A2 de um cancelamento (#11).
+- `contas_canceladas` só conta os cancelamentos feitos até a montagem do resultado. Se a
+  moderação de A3 acontecer depois, A2 não fica sabendo naquela rodada (#12).
+- A2 não vê o setor do ingresso que veio da fila e o avalia como pista: a estimativa dele sai
+  menor que o ganho real nesses casos.

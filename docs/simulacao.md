@@ -130,8 +130,8 @@ do TTL.
   rebaixadas na fila ou com venda cancelada.
 
 `contestacoes` fica em 0 por enquanto, porque a contestação depende do INV7 (#11). `ganho_a2` é
-a avaliação que A2 faz da própria `ObservacaoA2` (#10, [`agente-a2.md`](agente-a2.md)); numa
-rodada sem bot de A2, fica em 0.
+o ganho de A2 medido pela verdade da rodada, com a mesma conta da avaliação que A2 faz de si
+(#10, [`agente-a2.md`](agente-a2.md)); numa rodada sem bot de A2, fica em 0.
 
 ## Critérios de aceite da #9
 
