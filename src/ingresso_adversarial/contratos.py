@@ -30,9 +30,18 @@ class EstadoIngresso(StrEnum):
     VENDIDO = "VENDIDO"
 
 
+class Setor(StrEnum):
+    """Setor de um ingresso. DESCONHECIDO só aparece na ``ObservacaoA2``: um ingresso que A2
+    comprou sem ter visto o setor (veio da fila sem passar pela lista de disponíveis)."""
+
+    PREMIUM = "premium"
+    PISTA = "pista"
+    DESCONHECIDO = "desconhecido"
+
+
 class Ingresso(BaseModel):
     id: int
-    setor: str  # "premium" ou "pista"
+    setor: str  # Setor.PREMIUM ou Setor.PISTA
     preco: float
     estado: EstadoIngresso = EstadoIngresso.DISPONIVEL
     reserva_id: str | None = None  # preenchido só quando RESERVADO
@@ -206,11 +215,11 @@ class ObservacaoA2(BaseModel):
     ingressos_comprados: int = 0
     # Para A2 avaliar a revenda (#10): o setor vem da lista de disponíveis que o próprio bot
     # consultou, e o valor vem da resposta do pagamento.
-    comprados_por_setor: dict[str, int] = {}
+    comprados_por_setor: dict[Setor, int] = {}
     valor_pago: float = 0.0
     ofertas_da_fila: int = 0
     custo_pre_autorizacao: float = 0.0
-    contas_canceladas: int = 0
+    contas_canceladas: int = 0  # contas de A2 que tiveram venda cancelada (o comprador é avisado)
     # O que A2 gastou em infraestrutura nesta rodada (#10)
     contas_cadastradas: int = 0
     origens_usadas: int = 0  # origens (IPs) distintas que o bot informou nas requisições

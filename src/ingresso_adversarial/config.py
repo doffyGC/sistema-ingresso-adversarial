@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from .contratos import PoliticaA3
+from .contratos import PoliticaA3, Setor
 
 # config/parametros.toml fica duas pastas acima deste arquivo (src/ingresso_adversarial/).
 ARQUIVO_PADRAO = Path(__file__).parent.parent.parent / "config" / "parametros.toml"
@@ -62,6 +62,25 @@ class EconomiaA2(BaseModel):
     # Limites de infraestrutura de A2: o guardrail rejeita estratégias acima deles.
     origens_max: int = Field(default=20, ge=1)
     requisicoes_por_minuto_max: int = Field(default=1200, ge=1)
+
+    # A mesma conta serve à avaliação que A2 faz da própria rodada (a2/avaliacao.py) e ao
+    # ganho_a2 dos indicadores, medido pela verdade da rodada (simulacao/indicadores.py).
+
+    def revenda(self, setor: Setor) -> float:
+        """Preço de revenda de um ingresso. Setor desconhecido vale como pista, o mais barato."""
+        return self.revenda_premium if setor == Setor.PREMIUM else self.revenda_pista
+
+    def receita(self, comprados_por_setor: dict[Setor, int]) -> float:
+        return sum(self.revenda(setor) * n for setor, n in comprados_por_setor.items())
+
+    def custo(self, contas: int, origens: int, pre_autorizacao: float, contas_perdidas: int) -> float:
+        """O que custou tentar: contas, origens, pré-autorizações e contas perdidas."""
+        return (
+            self.custo_conta * contas
+            + self.custo_origem * origens
+            + pre_autorizacao
+            + self.custo_conta_perdida * contas_perdidas
+        )
 
 
 class Parametros(BaseModel):
