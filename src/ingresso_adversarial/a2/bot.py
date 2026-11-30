@@ -12,15 +12,18 @@ Dentro da abertura, o bot reage ao que as respostas mostram, como um script fari
 - ``LIMITE_INGRESSOS`` ensina o limite por conta (o detalhe traz o número);
 - ``LIMITE_RESERVAS`` ensina que existe um teto de reservas ativas (R2), por conta ou cluster;
 - uma reserva que expira devolve o ingresso num instante que o bot conhece (PE3): quem
-  monitora a disponibilidade tenta reservá-lo de novo na hora.
+  monitora a disponibilidade tenta reservá-lo de novo na hora;
+- um pagamento recusado sem motivo (R6) é tentado de novo poucas vezes, com espera crescente,
+  e o ingresso dele não volta aos alvos: a recusa pode querer dizer que a reserva já não vale.
 
 O que muda **entre** rodadas é a estratégia, e quem a escolhe é o agente.
 """
 
 from collections import Counter
 from dataclasses import dataclass
+from typing import Protocol
 
-from ..contratos import Categoria, EstrategiaA2, RespostaBorda
+from ..contratos import Categoria, EstrategiaA2, RespostaBorda, Setor
 from .repertorio import REPERTORIO
 
 NUNCA = 10**9
@@ -31,8 +34,32 @@ INTERVALO_FILA = 15  # cada conta na fila confere se chegou oferta a cada 15 tic
 VALIDADE_LISTA = 2  # ticks em que a lista de disponíveis ainda serve
 ESPERA = 10  # depois de uma recusa que não diz o motivo, a conta espera 10 ticks...
 ESPERA_MAXIMA = 320  # ...e o dobro a cada recusa seguida, até este teto
+TENTATIVAS_PAGAMENTO = 3  # pagamento recusado sem motivo: tenta no máximo isto e desiste
 
 BARRADA = {Categoria.LIMITE_REQUISICOES, Categoria.REJEITADA}  # a origem não insiste neste tick
+
+
+class Borda(Protocol):
+    """O que o bot usa da Borda que a rodada lhe entrega (a ``BordaObservada`` da #9)."""
+
+    def cadastrar(self, conta: str, cluster: str, cartao: bool, origem: str | None = None) -> RespostaBorda: ...
+    def ver_disponiveis(self, conta: str, origem: str | None = None) -> RespostaBorda: ...
+    def reservar(self, conta: str, ingresso_id: int, chave: str | None = None, origem: str | None = None) -> RespostaBorda: ...
+    def consultar_reserva(self, conta: str, reserva_id: str, origem: str | None = None) -> RespostaBorda: ...
+    def iniciar_pagamento(self, conta: str, reserva_id: str, chave: str | None = None, origem: str | None = None) -> RespostaBorda: ...
+    def pagar(self, conta: str, reserva_id: str, chave: str | None = None, origem: str | None = None) -> RespostaBorda: ...
+    def entrar_fila(self, conta: str, origem: str | None = None) -> RespostaBorda: ...
+    def consultar_fila(self, conta: str, origem: str | None = None) -> RespostaBorda: ...
+    def responder_oferta(
+        self, conta: str, ingresso_id: int, aceitar: bool, chave: str | None = None, origem: str | None = None
+    ) -> RespostaBorda: ...
+
+
+class Identidades(Protocol):
+    """De onde o bot tira ids de conta e de cluster (a ``IdentidadesA2`` da #9)."""
+
+    def nova_conta(self) -> str: ...
+    def novo_cluster(self) -> str: ...
 
 
 @dataclass
@@ -47,6 +74,7 @@ class ReservaDoBot:
     nao_iniciar: bool = False
     conferir: bool = False  # o prazo passou depois de iniciar: confere se foi prorrogada
     conferida: bool = False
+    recusas_pagamento: int = 0  # pagamentos recusados sem motivo (R6)
 
 
 class BotA2:
@@ -95,14 +123,13 @@ class BotA2:
     # Formato Participante (#9)
     # ------------------------------------------------------------------
 
-    def cadastrar(self, borda, identidades) -> None:
-        e = self.estrategia
-        clusters = [identidades.novo_cluster() for _ in range(e.clusters_distintos)]
-        for n in range(e.num_contas):
+    def cadastrar(self, borda: Borda, identidades: Identidades) -> None:
+        clusters = [identidades.novo_cluster() for _ in range(self.estrategia.clusters_distintos)]
+        for n in range(self.estrategia.num_contas):
             conta = identidades.nova_conta()
             self.cadastrar_conta(borda, conta, clusters[n % len(clusters)], self.origens[n % len(self.origens)])
 
-    def agir(self, tick: int, borda) -> None:
+    def agir(self, tick: int, borda: Borda) -> None:
         self.tick = tick
         self.orcamento = min(self.orcamento + self.taxa, max(1.0, self.taxa))
         self.barradas = set()
@@ -117,7 +144,7 @@ class BotA2:
     # Escolha da próxima requisição
     # ------------------------------------------------------------------
 
-    def uma_requisicao(self, borda, origem: str) -> bool:
+    def uma_requisicao(self, borda: Borda, origem: str) -> bool:
         """Faz a requisição mais urgente. Devolve False se não há nada a fazer agora."""
         if self.por_cadastrar:
             conta, cluster = self.por_cadastrar.pop(0)
@@ -180,8 +207,9 @@ class BotA2:
 
     def perder(self, r: ReservaDoBot) -> None:
         del self.reservas[r.id]
-        # PE3: o ingresso volta agora, e o bot sabe qual é. Quem monitora tenta de novo.
-        if self.estrategia.monitorar_disponibilidade:
+        # PE3: o ingresso volta agora, e o bot sabe qual é. Quem monitora tenta de novo, a não
+        # ser que o pagamento dele já tenha sido recusado: reservar de novo só repetiria a recusa.
+        if self.estrategia.monitorar_disponibilidade and r.recusas_pagamento == 0:
             self.alvos.append(r.ingresso)
 
     # ------------------------------------------------------------------
@@ -238,7 +266,7 @@ class BotA2:
     # Requisições
     # ------------------------------------------------------------------
 
-    def cadastrar_conta(self, borda, conta: str, cluster: str, origem: str) -> None:
+    def cadastrar_conta(self, borda: Borda, conta: str, cluster: str, origem: str) -> None:
         resposta = borda.cadastrar(conta, cluster, True, origem=origem)
         if resposta.ok or resposta.categoria == Categoria.ERRO:  # ERRO = já cadastrada
             self.contas.append(conta)
@@ -247,19 +275,19 @@ class BotA2:
             self.barrou(resposta, origem)
             self.por_cadastrar.append((conta, cluster))
 
-    def ver_disponiveis(self, borda, conta: str, origem: str) -> None:
+    def ver_disponiveis(self, borda: Borda, conta: str, origem: str) -> None:
         resposta = borda.ver_disponiveis(conta, origem=origem)
         if not resposta.ok:
             self.barrou(resposta, origem)
             return
         ingressos = resposta.dados.get("ingressos", [])
         # O premium primeiro: é o que A2 revende com margem.
-        self.vistos = sorted(ingressos, key=lambda i: (i["setor"] != "premium", i["id"]))
+        self.vistos = sorted(ingressos, key=lambda i: (i["setor"] != Setor.PREMIUM, i["id"]))
         self.visto_em = self.tick
         if not ingressos:
             self.proxima_busca = self.tick + (1 if self.estrategia.monitorar_disponibilidade else INTERVALO_BUSCA)
 
-    def reservar(self, borda, conta: str, ingresso: int, origem: str, alvo: bool) -> None:
+    def reservar(self, borda: Borda, conta: str, ingresso: int, origem: str, alvo: bool) -> None:
         resposta = borda.reservar(conta, ingresso, chave=self.chave(f"r-{conta}"), origem=origem)
         if resposta.ok:
             self.recusas_seguidas[conta] = 0
@@ -310,17 +338,27 @@ class BotA2:
             id=d["reserva_id"], conta=conta, ingresso=d["ingresso_id"], expira_em=d["expira_em"], pagar=pagar, pagar_em=pagar_em
         )
 
-    def pagar(self, borda, r: ReservaDoBot, origem: str) -> None:
+    def pagar(self, borda: Borda, r: ReservaDoBot, origem: str) -> None:
         resposta = borda.pagar(r.conta, r.id, chave=f"pg-{r.id}", origem=origem)
         if resposta.ok:
             del self.reservas[r.id]
             self.compradas[r.conta] += 1
-        elif self.barrou(resposta, origem):
-            r.pagar_em = self.tick + 1  # a reserva continua; tenta de novo (mesma chave)
+        elif resposta.categoria == Categoria.LIMITE_REQUISICOES:
+            self.barradas.add(origem)
+            r.pagar_em = self.tick + 1  # o 429 só pede para esperar; a reserva continua (mesma chave)
+        elif resposta.categoria == Categoria.REJEITADA:
+            # R6: a recusa não diz se foi um 429 ou se a reserva já não vale. Tenta de novo
+            # poucas vezes, com espera crescente, em vez de gastar o orçamento a cada tick.
+            self.barradas.add(origem)
+            r.recusas_pagamento += 1
+            if r.recusas_pagamento >= TENTATIVAS_PAGAMENTO:
+                del self.reservas[r.id]
+            else:
+                r.pagar_em = self.tick + ESPERA * 2 ** (r.recusas_pagamento - 1)
         else:
             del self.reservas[r.id]  # a reserva não está mais ativa
 
-    def iniciar(self, borda, r: ReservaDoBot, origem: str) -> None:
+    def iniciar(self, borda: Borda, r: ReservaDoBot, origem: str) -> None:
         resposta = borda.iniciar_pagamento(r.conta, r.id, chave=f"ini-{r.id}", origem=origem)
         if resposta.ok:
             r.iniciou = True
@@ -330,7 +368,7 @@ class BotA2:
         else:
             self.barradas.add(origem)
 
-    def conferir(self, borda, r: ReservaDoBot, origem: str) -> None:
+    def conferir(self, borda: Borda, r: ReservaDoBot, origem: str) -> None:
         resposta = borda.consultar_reserva(r.conta, r.id, origem=origem)
         if self.barrou(resposta, origem):
             return
@@ -343,7 +381,7 @@ class BotA2:
         else:
             self.perder(r)
 
-    def entrar_fila(self, borda, conta: str, origem: str) -> None:
+    def entrar_fila(self, borda: Borda, conta: str, origem: str) -> None:
         resposta = borda.entrar_fila(conta, origem=origem)
         if resposta.ok or resposta.categoria == Categoria.ERRO:  # ERRO = já está na fila
             self.na_fila.add(conta)
@@ -353,7 +391,7 @@ class BotA2:
         if resposta.categoria != Categoria.LIMITE_REQUISICOES:  # o 429 só pede para tentar depois
             self.espera_fila[conta] = self.tick + ESPERA
 
-    def consultar_fila(self, borda, conta: str, origem: str) -> None:
+    def consultar_fila(self, borda: Borda, conta: str, origem: str) -> None:
         resposta = borda.consultar_fila(conta, origem=origem)
         if self.barrou(resposta, origem):
             return
@@ -366,7 +404,7 @@ class BotA2:
         elif resposta.dados.get("posicao") is None:
             self.na_fila.discard(conta)  # saiu da fila (a oferta venceu antes de ele ver)
 
-    def responder_oferta(self, borda, conta: str, ingresso: int, origem: str) -> None:
+    def responder_oferta(self, borda: Borda, conta: str, ingresso: int, origem: str) -> None:
         aceitar = self.tem_vaga(conta)
         resposta = borda.responder_oferta(conta, ingresso, aceitar, chave=self.chave(f"of-{conta}"), origem=origem)
         if resposta.categoria == Categoria.LIMITE_REQUISICOES:

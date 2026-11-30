@@ -8,8 +8,9 @@ from conftest import politica
 
 from ingresso_adversarial import carregar_parametros
 from ingresso_adversarial.a2 import BotA2, avaliar
+from ingresso_adversarial.a2.bot import TENTATIVAS_PAGAMENTO
 from ingresso_adversarial.config import Lote
-from ingresso_adversarial.contratos import Categoria, EstrategiaA2, TipoEstrategiaA2
+from ingresso_adversarial.contratos import Categoria, EstrategiaA2, RespostaBorda, Setor, TipoEstrategiaA2
 from ingresso_adversarial.simulacao import executar_abertura, executar_rodada, montar_resultado
 from ingresso_adversarial.simulacao.rodada import OPERACOES_DO_COMPRADOR
 
@@ -180,10 +181,121 @@ def test_observacao_traz_o_que_a2_precisa_para_avaliar():
     lote = PARAMETROS.lote
     assert obs.valor_pago == indicadores.premium_a2 * lote.preco_premium + (indicadores.ingressos_a2 - indicadores.premium_a2) * lote.preco_pista
     assert obs.contas_cadastradas == 5 and obs.origens_usadas == 1
-    # O ganho de A2 vai para os indicadores, para a análise (#13).
+    # Sem fila nem cancelamento, A2 viu tudo o que conta: a estimativa dele é o ganho real.
     assert indicadores.ganho_a2 == avaliar(obs, PARAMETROS.a2).ganho != 0
 
 
 def test_bot_e_deterministico():
     e = estrategia(T.PAGAR_FRACAO)
     assert rodada(e, TODOS_LIGADOS) == rodada(e, TODOS_LIGADOS)
+
+
+# ---------------------------------------------------------------------------
+# Pagamento recusado sem motivo (R6)
+# ---------------------------------------------------------------------------
+
+
+class BordaQueRecusaOPagamento:
+    """Borda falsa: um ingresso na lista, a reserva sai, e todo pagamento recebe a recusa genérica."""
+
+    def __init__(self, prazo):
+        self.prazo = prazo  # ticks até a reserva expirar
+        self.reservas_pedidas = []
+        self.pagamentos = 0
+        self.tick = 0
+
+    def resposta(self, ok=True, categoria=Categoria.OK, **dados):
+        return RespostaBorda(ok=ok, codigo=200 if ok else 403, categoria=categoria, mensagem="", dados=dados, tick=self.tick)
+
+    def cadastrar(self, conta, cluster, cartao, origem=None):
+        return self.resposta()
+
+    def ver_disponiveis(self, conta, origem=None):
+        lista = [] if self.reservas_pedidas else [{"id": 7, "setor": "premium", "preco": 500.0}]
+        return self.resposta(ingressos=lista)
+
+    def reservar(self, conta, ingresso_id, chave=None, origem=None):
+        self.reservas_pedidas.append(ingresso_id)
+        n = len(self.reservas_pedidas)
+        return self.resposta(reserva_id=f"r{n}", ingresso_id=ingresso_id, expira_em=self.tick + self.prazo)
+
+    def pagar(self, conta, reserva_id, chave=None, origem=None):
+        self.pagamentos += 1
+        return self.resposta(ok=False, categoria=Categoria.REJEITADA)
+
+
+class Identidades:
+    def nova_conta(self):
+        return "c1"
+
+    def novo_cluster(self):
+        return "k1"
+
+
+def rodar(bot, borda, ticks):
+    for tick in range(ticks):
+        borda.tick = tick
+        bot.agir(tick, borda)
+
+
+def test_pagamento_recusado_nao_e_tentado_a_cada_tick():
+    """Com R6, a recusa do pagamento pode querer dizer que a reserva já não vale. O bot tenta
+    de novo poucas vezes, com espera crescente, em vez de gastar o orçamento até o prazo."""
+    e = EstrategiaA2(tipo=T.INTENSIVO, num_contas=1, requisicoes_por_minuto=600, justificativa="teste")
+    bot, borda = BotA2(e), BordaQueRecusaOPagamento(prazo=600)
+    bot.cadastrar(borda, Identidades())
+    rodar(bot, borda, 200)
+    assert borda.pagamentos == TENTATIVAS_PAGAMENTO
+    assert bot.reservas == {}
+
+
+def test_ingresso_com_pagamento_recusado_nao_volta_aos_alvos():
+    """Quem monitora a disponibilidade recaptura o ingresso que expirou, mas não o que teve o
+    pagamento recusado: reservá-lo de novo só repetiria a recusa."""
+    e = EstrategiaA2(
+        tipo=T.INTENSIVO, num_contas=1, requisicoes_por_minuto=600, monitorar_disponibilidade=True, justificativa="teste"
+    )
+    bot, borda = BotA2(e), BordaQueRecusaOPagamento(prazo=5)  # expira antes da segunda tentativa
+    bot.cadastrar(borda, Identidades())
+    rodar(bot, borda, 100)
+    assert borda.reservas_pedidas == [7]
+    assert borda.pagamentos == 1
+    assert bot.alvos == []
+
+
+# ---------------------------------------------------------------------------
+# Ganho de A2: a estimativa de A2 e a verdade da rodada
+# ---------------------------------------------------------------------------
+
+
+def test_ganho_a2_dos_indicadores_usa_a_verdade_e_nao_a_estimativa():
+    """O ingresso que veio da fila não passou pela lista: A2 não vê o setor e o avalia como
+    pista. Os indicadores usam o setor real, então o ganho de verdade não sai subestimado."""
+    parametros = PARAMETROS.model_copy(update={"lote": Lote(quantidade=30, premium=10)})
+    e = estrategia(T.OCUPAR_FILA)
+    resultado = executar_rodada(1, politica(r1={"ativo": True}, ttl=120), e, BotA2(e), parametros, 42)
+    obs, indicadores = resultado.observacao_a2, resultado.indicadores
+    assert obs.comprados_por_setor.get(Setor.DESCONHECIDO, 0) > 0
+    estimativa = avaliar(obs, parametros.a2).ganho
+    assert indicadores.ganho_a2 >= estimativa
+    economia = parametros.a2
+    premium_da_fila = indicadores.premium_a2 - obs.comprados_por_setor.get(Setor.PREMIUM, 0)
+    assert indicadores.ganho_a2 == pytest.approx(estimativa + premium_da_fila * (economia.revenda_premium - economia.revenda_pista))
+
+
+def test_venda_cancelada_entra_na_observacao_e_no_ganho_de_a2():
+    """A moderação de A3 (#11) acontece depois da abertura e antes de montar o resultado. A2 é
+    avisado de quais contas perderam a venda; o ganho real perde a revenda e a conta."""
+    e = estrategia(T.INTENSIVO)
+    abertura = executar_abertura(1, politica(), BotA2(e), PARAMETROS, 42)
+    antes = montar_resultado(abertura, politica(), e)
+    contas_a2 = abertura.identidades.contas_de("A2")
+    vendido = next(i for i in abertura.plataforma.estoque.ingressos.values() if i.dono in contas_a2)
+    assert abertura.plataforma.cancelar_venda(vendido.id, "teste", {})
+
+    depois = montar_resultado(abertura, politica(), e)
+    assert antes.observacao_a2.contas_canceladas == 0
+    assert depois.observacao_a2.contas_canceladas == 1
+    economia = PARAMETROS.a2
+    perda = economia.revenda(vendido.setor) + economia.custo_conta_perdida  # o valor pago não volta
+    assert depois.indicadores.ganho_a2 == pytest.approx(antes.indicadores.ganho_a2 - perda)
