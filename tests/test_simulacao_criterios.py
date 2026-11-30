@@ -57,8 +57,11 @@ def test_criterio_observacao_de_a2_nao_contem_dado_interno():
     assert motivos
     assert not any(f'"{motivo}"' in texto for motivo in motivos)
     assert not any(f'"{estado.value}"' in texto for estado in EstadoIngresso)
-    # Por construção: a observação só recebe o que a Borda respondeu ao bot.
-    assert list(inspect.signature(observacao_a2).parameters) == ["numero", "estrategia", "pedidos", "tick_final"]
+    # Por construção: a observação só recebe o que a Borda respondeu ao bot, mais quantas contas
+    # de A2 tiveram venda cancelada (o comprador é avisado quando perde o ingresso).
+    parametros = list(inspect.signature(observacao_a2).parameters)
+    assert parametros == ["numero", "estrategia", "pedidos", "tick_final", "contas_canceladas"]
+    assert inspect.signature(observacao_a2).parameters["contas_canceladas"].annotation is int
 
 
 def test_criterio_mesma_semente_mesmos_indicadores():

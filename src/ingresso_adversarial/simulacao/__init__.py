@@ -10,13 +10,12 @@ Uso pela orquestração (#12)::
     resultado.indicadores     # só para a análise
 """
 
-from ..a2.avaliacao import avaliar
 from ..config import Parametros
 from ..contratos import EstrategiaA2, PoliticaA3, ResultadoRodada
 from ..eventos import Log
 from .identidades import Identidades, IdentidadesA2, LimiteDeContasA2
-from .indicadores import calcular_indicadores
-from .observacoes import observacao_a2, observacao_a3
+from .indicadores import calcular_indicadores, ganho_real_a2
+from .observacoes import contas_com_venda_cancelada, observacao_a2, observacao_a3
 from .rodada import Abertura, BordaObservada, ContaNaoEmitida, Participante, Pedido, executar_abertura
 
 __all__ = [
@@ -35,24 +34,26 @@ __all__ = [
 
 
 def montar_resultado(abertura: Abertura, politica: PoliticaA3, estrategia: EstrategiaA2) -> ResultadoRodada:
+    """Monta as observações e os indicadores da abertura.
+
+    Se A3 modera a rodada (#11), a orquestração chama isto depois da moderação: os
+    cancelamentos feitos até aqui entram na observação de A2 e no ``ganho_a2``.
+    """
     telemetria = abertura.telemetria
-    obs_a2 = observacao_a2(abertura.numero, estrategia, abertura.pedidos_a2, abertura.ticks)
-    indicadores = calcular_indicadores(
-        telemetria,
-        abertura.identidades.contas_de("A1"),
-        abertura.identidades.contas_de("A2"),
-        abertura.populacao,
-    )
-    if abertura.pedidos_a2:  # sem bot de A2 na rodada, não há ganho de A2
-        indicadores.ganho_a2 = avaliar(obs_a2, abertura.plataforma.parametros.a2).ganho
+    contas_a2 = abertura.identidades.contas_de("A2")
+    canceladas_a2 = len(contas_com_venda_cancelada(abertura.plataforma.log, abertura.numero, contas_a2))
+    # Sem bot de A2 na rodada, não há ganho de A2.
+    ganho_a2 = ganho_real_a2(abertura.plataforma, abertura.numero, contas_a2, canceladas_a2) if abertura.pedidos_a2 else 0.0
     return ResultadoRodada(
         rodada=abertura.numero,
         semente=abertura.semente,
         politica=politica,
         estrategia=estrategia,
-        observacao_a2=obs_a2,
+        observacao_a2=observacao_a2(abertura.numero, estrategia, abertura.pedidos_a2, abertura.ticks, canceladas_a2),
         observacao_a3=observacao_a3(abertura.numero, politica, telemetria),
-        indicadores=indicadores,
+        indicadores=calcular_indicadores(
+            telemetria, abertura.identidades.contas_de("A1"), contas_a2, abertura.populacao, ganho_a2
+        ),
         ticks=abertura.ticks,
     )
 

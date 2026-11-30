@@ -12,14 +12,27 @@ A assimetria do T1 ("f2 = f4"): os dois lados olham a mesma interação por jane
 import json
 from collections import Counter
 
-from ..contratos import EstrategiaA2, ObservacaoA2, ObservacaoA3, PoliticaA3
+from ..contratos import EstrategiaA2, ObservacaoA2, ObservacaoA3, PoliticaA3, Setor
+from ..eventos import Log
 from .rodada import Pedido
 from .telemetria import Telemetria
 
 OPERACOES_QUE_RESERVAM = {"reservar", "responder_oferta"}
 
 
-def observacao_a2(numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], tick_final: int) -> ObservacaoA2:
+def contas_com_venda_cancelada(log: Log, rodada: int, contas: set[str]) -> set[str]:
+    """Quais destas contas tiveram venda cancelada na rodada.
+
+    Quem tem a venda cancelada é avisado (perde o ingresso), então A2 sabe quais contas dele
+    foram atingidas, mesmo sem saber por quê. ``rodada`` separa os eventos desta rodada num log
+    que a orquestração pode compartilhar entre rodadas.
+    """
+    return {e.dados["dono"] for e in log.do_tipo("cancelamento") if e.rodada == rodada} & contas
+
+
+def observacao_a2(
+    numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], tick_final: int, contas_canceladas: int = 0
+) -> ObservacaoA2:
     categorias = Counter()
     limiares = {}
     reservas = {}  # reserva_id -> {"ingresso", "expira_em"}
@@ -64,8 +77,8 @@ def observacao_a2(numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], 
             ofertas.add(dados["oferta"]["ingresso_id"])
 
     expiradas = [rid for rid, r in reservas.items() if rid not in pagas and r["expira_em"] <= tick_final]
-    # Um ingresso que o bot nunca viu na lista (veio direto da fila) fica como "desconhecido".
-    por_setor = Counter(setores.get(ingresso, "desconhecido") for ingresso, _ in pagas.values())
+    # Um ingresso que o bot nunca viu na lista (veio direto da fila) fica com setor desconhecido.
+    por_setor = Counter(setores.get(ingresso, Setor.DESCONHECIDO) for ingresso, _ in pagas.values())
     return ObservacaoA2(
         rodada=numero,
         estrategia=estrategia,
@@ -80,7 +93,7 @@ def observacao_a2(numero: int, estrategia: EstrategiaA2, pedidos: list[Pedido], 
         valor_pago=sum(valor for _, valor in pagas.values()),
         ofertas_da_fila=len(ofertas),
         custo_pre_autorizacao=custo,
-        contas_canceladas=0,  # A2 ainda não recebe aviso de cancelamento pela Borda
+        contas_canceladas=contas_canceladas,
         contas_cadastradas=contas,
         origens_usadas=len(origens),
     )
