@@ -43,7 +43,9 @@ def montar_resultado(abertura: Abertura, politica: PoliticaA3, estrategia: Estra
     contas_a2 = abertura.identidades.contas_de("A2")
     canceladas_a2 = len(contas_com_venda_cancelada(abertura.plataforma.log, abertura.numero, contas_a2))
     # Sem bot de A2 na rodada, não há ganho de A2.
-    ganho_a2 = ganho_real_a2(abertura.plataforma, abertura.numero, contas_a2, canceladas_a2) if abertura.pedidos_a2 else 0.0
+    ganho_a2 = 0.0
+    if abertura.pedidos_a2:
+        ganho_a2 = ganho_real_a2(abertura.plataforma, abertura.numero, contas_a2, canceladas_a2)
     return ResultadoRodada(
         rodada=abertura.numero,
         semente=abertura.semente,

@@ -7,18 +7,17 @@ from ingresso_adversarial.a2 import REPERTORIO, LimiarVisto, LimitesA2, Registro
 from ingresso_adversarial.a2.politica_offline import Sinais, calibrar
 from ingresso_adversarial.contratos import EstrategiaA2, ObservacaoA2, TipoEstrategiaA2
 
-T = TipoEstrategiaA2
 PARAMETROS = carregar_parametros()
 LIMITES = LimitesA2.dos_parametros(PARAMETROS)
 POR_ORIGEM = LimiarVisto(maximo=30, janela=60, por="origem")
 POR_CONTA = LimiarVisto(maximo=30, janela=60, por="conta")
 
 
-def registro(tipo=T.INTENSIVO, ganho=None, **campos):
+def registro(tipo=TipoEstrategiaA2.INTENSIVO, ganho=None, **campos):
     """Uma rodada no histórico de A2. Sem ``ganho``, a avaliação sai da observação."""
     parametros, _ = calibrar(tipo, Sinais(), LIMITES)
-    e = EstrategiaA2(tipo=tipo, justificativa="rodada anterior", **parametros)
-    obs = ObservacaoA2(rodada=1, estrategia=e, **campos)
+    escolha = EstrategiaA2(tipo=tipo, justificativa="rodada anterior", **parametros)
+    obs = ObservacaoA2(rodada=1, estrategia=escolha, **campos)
     avaliacao = avaliar(obs, PARAMETROS.a2)
     if ganho is not None:
         avaliacao = avaliacao.model_copy(update={"ganho": ganho})
@@ -31,13 +30,13 @@ def registro(tipo=T.INTENSIVO, ganho=None, **campos):
 
 
 def test_repertorio_cobre_todos_os_tipos_e_liga_ao_t1():
-    assert set(REPERTORIO) == set(T)
+    assert set(REPERTORIO) == set(TipoEstrategiaA2)
     pontos = {p for entrada in REPERTORIO.values() for p in entrada.pontos}
     assert {"PE1", "PE2", "PE3", "PE4", "PE6", "PE7", "PE8"} <= pontos
     # Todas dizem de onde vêm no T1; só a linha de base (REGULAR) não explora nenhum ponto.
     assert all(entrada.origem_t1 for entrada in REPERTORIO.values())
-    assert [t for t, entrada in REPERTORIO.items() if not entrada.pontos] == [T.REGULAR]
-    assert "linha de base" in REPERTORIO[T.REGULAR].origem_t1
+    assert [t for t, entrada in REPERTORIO.items() if not entrada.pontos] == [TipoEstrategiaA2.REGULAR]
+    assert "linha de base" in REPERTORIO[TipoEstrategiaA2.REGULAR].origem_t1
 
 
 def test_cada_tipo_traz_as_proprias_regras_e_parametros():
@@ -51,7 +50,7 @@ def test_cada_tipo_traz_as_proprias_regras_e_parametros():
 
 
 @pytest.mark.parametrize("limiar", [POR_ORIGEM, POR_CONTA], ids=["por origem", "por conta"])
-@pytest.mark.parametrize("tipo", list(T))
+@pytest.mark.parametrize("tipo", list(TipoEstrategiaA2))
 def test_a_calibragem_offline_de_cada_tipo_passa_no_guardrail(tipo, limiar):
     parametros, _ = calibrar(tipo, Sinais(limiar=limiar, limite_reservas=True), LIMITES)
     estrategia, problemas = validar(EstrategiaA2(tipo=tipo, justificativa="ok", **parametros), LIMITES, limiar)
@@ -105,11 +104,11 @@ def test_guardrail_rejeita_saida_fora_do_schema(saida):
     ],
 )
 def test_pulverizar_fica_abaixo_do_limiar_ja_visto(limiar, origens, rpm, aceita):
-    e = {
+    escolha = {
         "tipo": "PULVERIZAR_CONTAS", "num_contas": 10, "clusters_distintos": 10,
         "origens_distintas": origens, "requisicoes_por_minuto": rpm, "justificativa": "ok",
     }
-    estrategia, problemas = validar(e, LIMITES, limiar)
+    estrategia, problemas = validar(escolha, LIMITES, limiar)
     assert (estrategia is not None) == aceita, problemas
 
 
@@ -120,13 +119,13 @@ def test_pulverizar_fica_abaixo_do_limiar_ja_visto(limiar, origens, rpm, aceita)
         {"tipo": "COMPRAR", "num_contas": 10, "clusters_distintos": 10, "origens_distintas": 2, "requisicoes_por_minuto": 120},
         {"tipo": "OCUPAR_FILA", "num_contas": 10, "origens_distintas": 1, "requisicoes_por_minuto": 240, "entrar_fila": True},
     ],
-    ids=lambda e: e["tipo"],
+    ids=lambda parametros: parametros["tipo"],
 )
 def test_nenhum_tipo_passa_do_limiar_ja_visto(estrategia):
     """Acima do limiar revelado por um 429, as requisições só levam 429, seja qual for o tipo."""
-    e = {**estrategia, "justificativa": "ok"}
-    assert validar(e, LIMITES) == (EstrategiaA2(**e), [])  # sem 429 visto, passa
-    validada, problemas = validar(e, LIMITES, POR_ORIGEM)
+    escolha = {**estrategia, "justificativa": "ok"}
+    assert validar(escolha, LIMITES) == (EstrategiaA2(**escolha), [])  # sem 429 visto, passa
+    validada, problemas = validar(escolha, LIMITES, POR_ORIGEM)
     assert validada is None and any("limiar" in p for p in problemas), problemas
 
 
@@ -134,12 +133,12 @@ def test_limiar_so_sai_do_detalhe_de_um_429():
     assert LimiarVisto.do_detalhe({"maximo": 30, "janela": 60, "por": "origem"}) == POR_ORIGEM
     assert LimiarVisto.do_detalhe({"limite_por_conta": 4}) is None  # o detalhe de LIMITE_INGRESSOS
     assert POR_ORIGEM.por_minuto == 30
-    e = EstrategiaA2(tipo=T.PULVERIZAR_CONTAS, num_contas=10, origens_distintas=4, requisicoes_por_minuto=120)
-    assert POR_ORIGEM.ritmo(e) == 30 and POR_CONTA.ritmo(e) == 12
+    escolha = EstrategiaA2(tipo=TipoEstrategiaA2.PULVERIZAR_CONTAS, num_contas=10, origens_distintas=4, requisicoes_por_minuto=120)
+    assert POR_ORIGEM.ritmo(escolha) == 30 and POR_CONTA.ritmo(escolha) == 12
 
 
 def test_guardrail_aceita_json_e_objeto():
-    valida = EstrategiaA2(tipo=T.INTENSIVO, num_contas=5, requisicoes_por_minuto=600, justificativa="ok")
+    valida = EstrategiaA2(tipo=TipoEstrategiaA2.INTENSIVO, num_contas=5, requisicoes_por_minuto=600, justificativa="ok")
     assert validar(valida, LIMITES) == (valida, [])
     assert validar(valida.model_dump_json(), LIMITES) == (valida, [])
 
@@ -150,10 +149,10 @@ def test_guardrail_aceita_json_e_objeto():
 
 
 def test_avaliacao_desconta_os_custos_da_margem():
-    e = PARAMETROS.a2
+    escolha = PARAMETROS.a2
     obs = ObservacaoA2(
         rodada=1,
-        estrategia=EstrategiaA2(tipo=T.INTENSIVO, num_contas=5, requisicoes_por_minuto=600, justificativa="x"),
+        estrategia=EstrategiaA2(tipo=TipoEstrategiaA2.INTENSIVO, num_contas=5, requisicoes_por_minuto=600, justificativa="x"),
         ingressos_comprados=3,
         comprados_por_setor={"premium": 2, "pista": 1},
         valor_pago=1200.0,
@@ -162,11 +161,11 @@ def test_avaliacao_desconta_os_custos_da_margem():
         origens_usadas=2,
         contas_canceladas=1,
     )
-    a = avaliar(obs, e)
-    assert a.receita_revenda == 2 * e.revenda_premium + e.revenda_pista
+    a = avaliar(obs, escolha)
+    assert a.receita_revenda == 2 * escolha.revenda_premium + escolha.revenda_pista
     assert a.margem == a.receita_revenda - 1200.0
     assert a.ganho == pytest.approx(
-        a.margem - 5 * e.custo_conta - 2 * e.custo_origem - 40.0 - e.custo_conta_perdida
+        a.margem - 5 * escolha.custo_conta - 2 * escolha.custo_origem - 40.0 - escolha.custo_conta_perdida
     )
 
 
@@ -181,71 +180,71 @@ def test_avaliacao_so_aceita_a_observacao_de_a2():
 
 
 def test_criterio_politica_offline_muda_de_estrategia_quando_o_resultado_piora():
-    historico = [registro(T.INTENSIVO, ganho=13000.0), registro(T.INTENSIVO, ganho=8000.0)]
+    historico = [registro(TipoEstrategiaA2.INTENSIVO, ganho=13000.0), registro(TipoEstrategiaA2.INTENSIVO, ganho=8000.0)]
     nova = decidir_offline(historico, LIMITES)
-    assert nova.tipo != T.INTENSIVO
+    assert nova.tipo != TipoEstrategiaA2.INTENSIVO
     assert "piorou" in nova.justificativa
 
 
 def test_politica_offline_mantem_o_tipo_quando_o_resultado_nao_cai():
-    historico = [registro(T.PULVERIZAR_CONTAS, ganho=9000.0), registro(T.PULVERIZAR_CONTAS, ganho=9500.0)]
-    assert decidir_offline(historico, LIMITES).tipo == T.PULVERIZAR_CONTAS
+    historico = [registro(TipoEstrategiaA2.PULVERIZAR_CONTAS, ganho=9000.0), registro(TipoEstrategiaA2.PULVERIZAR_CONTAS, ganho=9500.0)]
+    assert decidir_offline(historico, LIMITES).tipo == TipoEstrategiaA2.PULVERIZAR_CONTAS
 
 
 def test_primeira_rodada_com_prejuizo_tambem_troca():
-    assert decidir_offline([registro(T.REGULAR, ganho=-20.0)], LIMITES).tipo != T.REGULAR
+    assert decidir_offline([registro(TipoEstrategiaA2.REGULAR, ganho=-20.0)], LIMITES).tipo != TipoEstrategiaA2.REGULAR
 
 
 def test_a_troca_sai_do_que_a2_observou():
     """Sinais diferentes na observação levam a estratégias diferentes (não é uma ordem fixa)."""
     limiar = {"maximo": 30, "janela": 60, "por": "origem"}
     com_429 = [
-        registro(T.INTENSIVO, ganho=13000.0),
-        registro(T.INTENSIVO, ganho=8000.0, respostas_por_categoria={"OK": 48, "LIMITE_REQUISICOES": 58}, limiares_vistos=[limiar]),
+        registro(TipoEstrategiaA2.INTENSIVO, ganho=13000.0),
+        registro(TipoEstrategiaA2.INTENSIVO, ganho=8000.0, respostas_por_categoria={"OK": 48, "LIMITE_REQUISICOES": 58}, limiares_vistos=[limiar]),
     ]
     sem_volta = [
-        registro(T.IMOBILIZACAO_RECAPTURA, ganho=6000.0),
-        registro(T.IMOBILIZACAO_RECAPTURA, ganho=100.0, reservas_obtidas=20, reservas_expiradas=15, recapturas=0),
+        registro(TipoEstrategiaA2.IMOBILIZACAO_RECAPTURA, ganho=6000.0),
+        registro(TipoEstrategiaA2.IMOBILIZACAO_RECAPTURA, ganho=100.0, reservas_obtidas=20, reservas_expiradas=15, recapturas=0),
     ]
-    cancelado = [registro(T.PULVERIZAR_CONTAS, ganho=13000.0), registro(T.PULVERIZAR_CONTAS, ganho=9000.0, contas_canceladas=3)]
+    cancelado = [registro(TipoEstrategiaA2.PULVERIZAR_CONTAS, ganho=13000.0), registro(TipoEstrategiaA2.PULVERIZAR_CONTAS, ganho=9000.0, contas_canceladas=3)]
 
-    assert decidir_offline(com_429, LIMITES).tipo == T.PULVERIZAR_CONTAS
-    assert decidir_offline(sem_volta, LIMITES).tipo == T.OCUPAR_FILA
-    assert decidir_offline(cancelado, LIMITES).tipo == T.COMPRAR
+    assert decidir_offline(com_429, LIMITES).tipo == TipoEstrategiaA2.PULVERIZAR_CONTAS
+    assert decidir_offline(sem_volta, LIMITES).tipo == TipoEstrategiaA2.OCUPAR_FILA
+    assert decidir_offline(cancelado, LIMITES).tipo == TipoEstrategiaA2.COMPRAR
 
 
 def test_politica_offline_fica_abaixo_do_limiar_revelado():
     limiar = {"maximo": 30, "janela": 60, "por": "origem"}
     historico = [
-        registro(T.INTENSIVO, ganho=13000.0, limiares_vistos=[limiar]),
-        registro(T.INTENSIVO, ganho=13500.0),  # não piorou: mantém INTENSIVO, mas recalibra
+        registro(TipoEstrategiaA2.INTENSIVO, ganho=13000.0, limiares_vistos=[limiar]),
+        registro(TipoEstrategiaA2.INTENSIVO, ganho=13500.0),  # não piorou: mantém INTENSIVO, mas recalibra
     ]
-    e = decidir_offline(historico, LIMITES)
-    assert e.tipo == T.INTENSIVO
-    assert e.requisicoes_por_minuto / e.origens_distintas < limiar["maximo"]
-    assert "abaixo" in e.justificativa
+    escolha = decidir_offline(historico, LIMITES)
+    assert escolha.tipo == TipoEstrategiaA2.INTENSIVO
+    assert escolha.requisicoes_por_minuto / escolha.origens_distintas < limiar["maximo"]
+    assert "abaixo" in escolha.justificativa
 
 
 def test_politica_offline_nao_volta_para_o_que_ja_rendeu_menos():
     historico = [
-        registro(T.PULVERIZAR_CONTAS, ganho=2000.0),
-        registro(T.COMPRAR, ganho=9000.0),
-        registro(T.COMPRAR, ganho=5000.0, respostas_por_categoria={"LIMITE_REQUISICOES": 3}),
+        registro(TipoEstrategiaA2.PULVERIZAR_CONTAS, ganho=2000.0),
+        registro(TipoEstrategiaA2.COMPRAR, ganho=9000.0),
+        registro(TipoEstrategiaA2.COMPRAR, ganho=5000.0, respostas_por_categoria={"LIMITE_REQUISICOES": 3}),
     ]
     # O 429 apontaria para PULVERIZAR_CONTAS, mas ele já rendeu 2000 < 5000.
-    assert decidir_offline(historico, LIMITES).tipo not in {T.COMPRAR, T.PULVERIZAR_CONTAS}
+    assert decidir_offline(historico, LIMITES).tipo not in {TipoEstrategiaA2.COMPRAR, TipoEstrategiaA2.PULVERIZAR_CONTAS}
 
 
 def test_sem_sinal_a_ordem_sai_do_historico_e_dos_parametros():
     """Sem sinal que decida: primeiro o que já rendeu mais que agora, depois o não testado que
     paga mais ingressos. Nada de uma lista fixa."""
     historico = [
-        registro(T.PAGAR_FRACAO, ganho=9000.0),
-        registro(T.IMOBILIZACAO_RECAPTURA, ganho=3000.0),
-        registro(T.IMOBILIZACAO_RECAPTURA, ganho=2000.0),  # piorou, sem nenhum sinal na observação
+        registro(TipoEstrategiaA2.PAGAR_FRACAO, ganho=9000.0),
+        registro(TipoEstrategiaA2.IMOBILIZACAO_RECAPTURA, ganho=3000.0),
+        registro(TipoEstrategiaA2.IMOBILIZACAO_RECAPTURA, ganho=2000.0),  # piorou, sem nenhum sinal na observação
     ]
-    assert decidir_offline(historico, LIMITES).tipo == T.PAGAR_FRACAO  # já rendeu 9000
-    sem_nada_melhor = [registro(T.PAGAR_FRACAO, ganho=900.0), registro(T.PAGAR_FRACAO, ganho=500.0)]
+    assert decidir_offline(historico, LIMITES).tipo == TipoEstrategiaA2.PAGAR_FRACAO  # já rendeu 9000
+    sem_nada_melhor = [registro(TipoEstrategiaA2.PAGAR_FRACAO, ganho=900.0), registro(TipoEstrategiaA2.PAGAR_FRACAO, ganho=500.0)]
     nova = decidir_offline(sem_nada_melhor, LIMITES)
     assert nova.num_contas == LIMITES.contas_max and nova.fracao_pagamento == 1.0  # o que paga mais ingressos
     assert "não testado" in nova.justificativa
@@ -254,11 +253,11 @@ def test_sem_sinal_a_ordem_sai_do_historico_e_dos_parametros():
 def test_politica_offline_sempre_passa_no_guardrail_e_justifica():
     historicos = [
         [],
-        [registro(T.INTENSIVO, ganho=100.0)],
-        [registro(T.INTENSIVO, ganho=100.0), registro(T.INTENSIVO, ganho=50.0, respostas_por_categoria={"REJEITADA": 9})],
-        [registro(T.INTENSIVO, ganho=100.0), registro(T.INTENSIVO, ganho=50.0, custo_pre_autorizacao=80.0)],
+        [registro(TipoEstrategiaA2.INTENSIVO, ganho=100.0)],
+        [registro(TipoEstrategiaA2.INTENSIVO, ganho=100.0), registro(TipoEstrategiaA2.INTENSIVO, ganho=50.0, respostas_por_categoria={"REJEITADA": 9})],
+        [registro(TipoEstrategiaA2.INTENSIVO, ganho=100.0), registro(TipoEstrategiaA2.INTENSIVO, ganho=50.0, custo_pre_autorizacao=80.0)],
     ]
     for historico in historicos:
-        e = decidir_offline(historico, LIMITES)
-        assert validar(e, LIMITES) == (e, [])
-        assert e.justificativa.strip()
+        escolha = decidir_offline(historico, LIMITES)
+        assert validar(escolha, LIMITES) == (escolha, [])
+        assert escolha.justificativa.strip()

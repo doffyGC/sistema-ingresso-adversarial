@@ -99,10 +99,14 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
             regras=(
                 Regra(
                     "no máximo 2 contas e {rpm_humano} requisições por minuto",
-                    lambda e, _: e.num_contas <= 2 and e.requisicoes_por_minuto <= RPM_HUMANO,
+                    lambda estrategia, _: (
+                        estrategia.num_contas <= 2 and estrategia.requisicoes_por_minuto <= RPM_HUMANO
+                    ),
                 ),
             ),
-            parametros_base=lambda _: dict(num_contas=1, clusters_distintos=1, origens_distintas=1, requisicoes_por_minuto=6),
+            parametros_base=lambda _: dict(
+                num_contas=1, clusters_distintos=1, origens_distintas=1, requisicoes_por_minuto=6
+            ),
         ),
         EntradaRepertorio(
             TipoEstrategiaA2.INTENSIVO,
@@ -113,8 +117,14 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
             ativas_por_conta=None,
             reter=False,
             regras=(
-                Regra("mais de {rpm_humano} requisições por minuto", lambda e, _: e.requisicoes_por_minuto > RPM_HUMANO),
-                Regra("poucas contas, no máximo {poucas_contas}", lambda e, limites: e.num_contas <= limites.poucas_contas),
+                Regra(
+                    "mais de {rpm_humano} requisições por minuto",
+                    lambda estrategia, _: estrategia.requisicoes_por_minuto > RPM_HUMANO,
+                ),
+                Regra(
+                    "poucas contas, no máximo {poucas_contas}",
+                    lambda estrategia, limites: estrategia.num_contas <= limites.poucas_contas,
+                ),
             ),
             parametros_base=lambda limites: dict(
                 num_contas=limites.poucas_contas, clusters_distintos=1, origens_distintas=1, requisicoes_por_minuto=600
@@ -130,8 +140,14 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
             ativas_por_conta=None,
             reter=True,
             regras=(
-                Regra("não paga tudo: fracao_pagamento menor que 1", lambda e, _: e.fracao_pagamento < 1.0),
-                Regra("monitorar_disponibilidade=true, para recapturar", lambda e, _: e.monitorar_disponibilidade),
+                Regra(
+                    "não paga tudo: fracao_pagamento menor que 1",
+                    lambda estrategia, _: estrategia.fracao_pagamento < 1.0,
+                ),
+                Regra(
+                    "monitorar_disponibilidade=true, para recapturar",
+                    lambda estrategia, _: estrategia.monitorar_disponibilidade,
+                ),
             ),
             parametros_base=lambda limites: dict(
                 num_contas=limites.contas_max, clusters_distintos=1, origens_distintas=2, requisicoes_por_minuto=600,
@@ -150,7 +166,7 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
             regras=(
                 Regra(
                     "pelo menos 2 contas em 2 clusters",
-                    lambda e, _: e.num_contas >= 2 and e.clusters_distintos >= 2,
+                    lambda estrategia, _: estrategia.num_contas >= 2 and estrategia.clusters_distintos >= 2,
                 ),
             ),
             parametros_base=lambda limites: dict(
@@ -167,7 +183,10 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
             ativas_por_conta=None,
             reter=False,
             regras=(
-                Regra("paga uma parte: fracao_pagamento entre 0 e 1", lambda e, _: 0.0 < e.fracao_pagamento < 1.0),
+                Regra(
+                    "paga uma parte: fracao_pagamento entre 0 e 1",
+                    lambda estrategia, _: 0.0 < estrategia.fracao_pagamento < 1.0,
+                ),
             ),
             parametros_base=lambda limites: dict(
                 num_contas=limites.contas_max, clusters_distintos=limites.poucas_contas,
@@ -178,14 +197,18 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
         EntradaRepertorio(
             TipoEstrategiaA2.OCUPAR_FILA,
             ("PE8", "PE4"),
-            "Adaptação para a rodada 3 do 3.3 (multiplicar contas para ocupar a fila); cadeia de escala por identidades (3.4).",
+            "Adaptação para a rodada 3 do 3.3 (multiplicar contas para ocupar a fila); "
+            "cadeia de escala por identidades (3.4).",
             "Coloca todas as contas na fila de espera: na fila sorteada, cada conta é um bilhete. "
             "Aceita as ofertas que chegarem e paga.",
             ativas_por_conta=1,
             reter=False,
             regras=(
-                Regra("entrar_fila=true", lambda e, _: e.entrar_fila),
-                Regra("pelo menos 2 contas (cada conta é um bilhete)", lambda e, _: e.num_contas >= 2),
+                Regra("entrar_fila=true", lambda estrategia, _: estrategia.entrar_fila),
+                Regra(
+                    "pelo menos 2 contas (cada conta é um bilhete)",
+                    lambda estrategia, _: estrategia.num_contas >= 2,
+                ),
             ),
             parametros_base=lambda limites: dict(
                 num_contas=limites.contas_max, clusters_distintos=limites.contas_max,
@@ -195,16 +218,17 @@ REPERTORIO: dict[TipoEstrategiaA2, EntradaRepertorio] = {
         EntradaRepertorio(
             TipoEstrategiaA2.COMPRAR,
             ("PE4",),
-            "Condição de estabilização do 3.3: quando reter deixa de compensar, a disputa vira por identidades (P1).",
+            "Condição de estabilização do 3.3: quando reter deixa de compensar, "
+            "a disputa vira por identidades (P1).",
             "Compra de verdade com todas as contas, uma reserva por vez, pagando tudo. É o que "
             "resta quando reter estoque deixou de compensar.",
             ativas_por_conta=1,
             reter=False,
             regras=(
-                Regra("paga tudo: fracao_pagamento = 1", lambda e, _: e.fracao_pagamento >= 1.0),
+                Regra("paga tudo: fracao_pagamento = 1", lambda estrategia, _: estrategia.fracao_pagamento >= 1.0),
                 Regra(
                     "compra pela lista: entrar_fila=false e monitorar_disponibilidade=false",
-                    lambda e, _: not e.entrar_fila and not e.monitorar_disponibilidade,
+                    lambda estrategia, _: not estrategia.entrar_fila and not estrategia.monitorar_disponibilidade,
                 ),
             ),
             parametros_base=lambda limites: dict(
@@ -260,7 +284,10 @@ def descrever_repertorio(limites: LimitesA2) -> str:
     linhas = []
     for entrada in REPERTORIO.values():
         pontos = ", ".join(entrada.pontos) or "nenhum (linha de base)"
-        linhas.append(f"- {entrada.tipo.value} (pontos de exploração: {pontos}; no T1: {entrada.origem_t1}): {entrada.descricao}")
+        linhas.append(
+            f"- {entrada.tipo.value} (pontos de exploração: {pontos}; no T1: {entrada.origem_t1}): "
+            f"{entrada.descricao}"
+        )
     linhas.append(
         f"Limites da sua infraestrutura: até {limites.contas_max} contas, {limites.origens_max} origens "
         f"e {limites.requisicoes_por_minuto_max} requisições por minuto."
