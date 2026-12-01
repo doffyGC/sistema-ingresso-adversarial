@@ -123,7 +123,9 @@ Detector), a política em vigor e um evento `cancelamento`.
 - se o ingresso ainda está livre (no público ou ofertado à fila), a venda volta ao dono e o
   status vira `REVERTIDO`;
 - se outra conta já reservou ou comprou, a venda dela vale e o status vira
-  `PROCEDENTE_SEM_RESTAURACAO`.
+  `PROCEDENTE_SEM_RESTAURACAO` (vale mesmo que essa reserva tenha expirado depois);
+- se o dono está no limite por conta (INV3), nada muda, o evento `contestacao` registra o
+  motivo `LIMITE_POR_CONTA` e a contestação não é gasta: ele pode tentar de novo.
 
 Para restaurar, o núcleo ganhou `Plataforma.restaurar_venda`. O Estoque guarda o dono anterior
 de cada venda cancelada, e só ele pode levar o ingresso de volta a `VENDIDO`, enquanto ninguém

@@ -5,6 +5,7 @@ from conftest import ambiente, cadastrar, politica
 from ingresso_adversarial.a3.detector import Recomendacao, Sinal
 from ingresso_adversarial.a3.moderacao import Moderacao, StatusCancelamento
 from ingresso_adversarial.contratos import EstadoIngresso
+from ingresso_adversarial.plataforma import INGRESSO_INDISPONIVEL, LIMITE_POR_CONTA
 
 
 def comprar(plataforma, borda, conta, ingresso):
@@ -37,7 +38,7 @@ def test_restaurar_venda_devolve_o_ingresso_que_voltou_ao_publico():
     plataforma.cancelar_venda(3, "teste", {})
     assert plataforma.estoque.estado(3) == EstadoIngresso.DISPONIVEL
 
-    assert plataforma.restaurar_venda(3, "ana", "contestação")
+    assert plataforma.restaurar_venda(3, "ana", "contestação").ok
 
     assert plataforma.estoque.ingressos[3].dono == "ana"
     assert plataforma.verificar_invariantes() == []
@@ -50,7 +51,7 @@ def test_restaurar_venda_retira_a_oferta_da_fila():
     plataforma.cancelar_venda(3, "teste", {})
     assert plataforma.estoque.estado(3) == EstadoIngresso.OFERTADO_FILA
 
-    assert plataforma.restaurar_venda(3, "ana", "contestação")
+    assert plataforma.restaurar_venda(3, "ana", "contestação").ok
 
     assert plataforma.estoque.ingressos[3].dono == "ana"
     assert 3 not in plataforma.ofertas
@@ -63,9 +64,25 @@ def test_restaurar_venda_falha_se_outro_ja_reservou():
     cadastrar(borda, "bia")
     assert borda.reservar("bia", 3, chave="r-bia").ok
 
-    assert not plataforma.restaurar_venda(3, "ana", "contestação")
+    assert not plataforma.restaurar_venda(3, "ana", "contestação").ok
 
     assert plataforma.estoque.estado(3) == EstadoIngresso.RESERVADO
+    assert plataforma.verificar_invariantes() == []
+
+
+def test_restaurar_venda_falha_sem_excecao_se_outro_reservou_e_deixou_expirar():
+    plataforma, borda = cenario()
+    plataforma.cancelar_venda(3, "teste", {})
+    cadastrar(borda, "bia")
+    assert borda.reservar("bia", 3, chave="r-bia").ok
+    plataforma.avancar(plataforma.politica.ttl + 1)
+    assert plataforma.estoque.estado(3) == EstadoIngresso.DISPONIVEL
+
+    resultado = plataforma.restaurar_venda(3, "ana", "contestação")
+
+    assert not resultado.ok
+    assert resultado.motivo == INGRESSO_INDISPONIVEL
+    assert plataforma.estoque.estado(3) == EstadoIngresso.DISPONIVEL
     assert plataforma.verificar_invariantes() == []
 
 
@@ -151,3 +168,19 @@ def test_cancelamento_so_pode_ser_contestado_uma_vez():
 
     assert not moderacao.contestar(primeiro.id, "segunda")
     assert len(plataforma.log.do_tipo("contestacao")) == 1
+
+
+def test_contestacao_barrada_pelo_limite_por_conta_nao_gasta_a_contestacao():
+    plataforma, borda = cenario(politica(limite_por_conta=1))
+    moderacao = Moderacao(plataforma)
+    [cancelamento] = moderacao.cancelar_cluster("kana", confirmado("kana"))
+    comprar(plataforma, borda, "ana", 4)  # depois do cancelamento, ana volta ao limite
+
+    assert not moderacao.contestar(cancelamento.id, "era meu")
+
+    assert cancelamento.status == StatusCancelamento.EFETIVADO
+    assert plataforma.estoque.estado(cancelamento.ingresso) == EstadoIngresso.DISPONIVEL
+    [contestacao] = plataforma.log.do_tipo("contestacao")
+    assert contestacao.dados["restaurado"] is False
+    assert contestacao.dados["motivo"] == LIMITE_POR_CONTA
+    assert moderacao.contestacoes() == 0

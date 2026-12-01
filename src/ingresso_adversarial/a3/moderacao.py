@@ -7,7 +7,8 @@ Por isso ele tem três travas:
    para cluster só marcado nem com o Detector fora do ar (DA4, tabela de falhas);
 2. registra a evidência (os sinais do Detector) e a política em vigor;
 3. pode ser contestado: se a contestação chega enquanto o ingresso está livre, a venda
-   volta ao dono; se outro já comprou, a contestação fica registrada como procedente.
+   volta ao dono; se outro já comprou, a contestação fica registrada como procedente. Se o
+   dono está no limite por conta, a contestação não é gasta e ele pode tentar de novo.
 
 A3 não muda o estoque: pede à Plataforma (``cancelar_venda`` e ``restaurar_venda``).
 """
@@ -18,7 +19,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from ..contratos import EstadoIngresso
-from ..plataforma import Plataforma
+from ..plataforma import LIMITE_POR_CONTA, Plataforma
 from .detector import Recomendacao, Sinal
 
 MOTIVO_CANCELAMENTO = "cluster confirmado pelo Detector"
@@ -94,24 +95,30 @@ class Moderacao:
     def contestar(self, cancelamento_id: str, justificativa: str) -> bool:
         """O dono contesta. Devolve True se a venda voltou para ele (critério 7).
 
-        Cada cancelamento aceita uma única contestação.
+        Cada cancelamento aceita uma única contestação. A barrada pelo limite por conta (INV3)
+        não conta: o ingresso continua livre e o dono pode contestar de novo depois de liberar
+        espaço, em vez de perder a venda por um motivo que não é "o ingresso já era de outro".
         """
         cancelamento = self.cancelamentos.get(cancelamento_id)
         if cancelamento is None or cancelamento.status != StatusCancelamento.EFETIVADO:
             return False
 
-        restaurado = self.plataforma.restaurar_venda(cancelamento.ingresso, cancelamento.dono, f"contestação de {cancelamento_id}")
-        cancelamento.status = StatusCancelamento.REVERTIDO if restaurado else StatusCancelamento.PROCEDENTE_SEM_RESTAURACAO
-        cancelamento.contestacao = justificativa
+        resultado = self.plataforma.restaurar_venda(cancelamento.ingresso, cancelamento.dono, f"contestação de {cancelamento_id}")
         self.plataforma.log.registrar(
             "contestacao",
             quem=cancelamento.dono,
             cancelamento=cancelamento_id,
             ingresso=cancelamento.ingresso,
             justificativa=justificativa,
-            restaurado=restaurado,
+            restaurado=resultado.ok,
+            motivo=resultado.motivo,
         )
-        return restaurado
+        if resultado.motivo == LIMITE_POR_CONTA:
+            return False
+
+        cancelamento.status = StatusCancelamento.REVERTIDO if resultado.ok else StatusCancelamento.PROCEDENTE_SEM_RESTAURACAO
+        cancelamento.contestacao = justificativa
+        return resultado.ok
 
     def contestacoes(self) -> int:
         return sum(1 for c in self.cancelamentos.values() if c.status != StatusCancelamento.EFETIVADO)
