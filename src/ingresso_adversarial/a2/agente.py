@@ -4,8 +4,9 @@ D1 (opção A): uma decisão por rodada. Com um modelo (D3), quem decide é um a
 instruções com o objetivo de A2, tools para ler a observação e o próprio histórico, saída
 estruturada ``EstrategiaA2`` e memória entre rodadas. Sem modelo, decide a política offline.
 
-Toda saída do LLM passa pelo guardrail. Se ela for rejeitada (ou o modelo falhar), a rejeição
-vai para o log e a política offline decide no lugar. Toda decisão registra a justificativa.
+Toda estratégia passa pelo guardrail, com o limiar que A2 já viu, venha ela do LLM ou da
+política offline. Se a saída do LLM for rejeitada (ou o modelo falhar), a rejeição vai para o
+log e a política offline decide no lugar. Toda decisão registra a justificativa.
 Sem um log da orquestração, o agente cria o seu (``self.log``): a rejeição nunca fica só em
 memória.
 
@@ -230,16 +231,21 @@ class AgenteA2:
         if rodada != esperada:
             raise ValueError(f"A2 decide uma vez por rodada, em ordem: a próxima decisão é da rodada {esperada}")
 
-        decisao = DecisaoA2(
-            rodada=rodada, fonte=Fonte.OFFLINE, estrategia=politica_offline.decidir(self.historico, self.limites)
-        )
+        limiar = mais_recente(registro.observacao for registro in self.historico)
+        offline = politica_offline.decidir(self.historico, self.limites)
+        _, problemas_offline = validar(offline, self.limites, limiar)
+        if problemas_offline:
+            # A política offline só escolhe tipos que cabem no limiar visto; isto só acontece se
+            # nenhum cabe. O bot executa assim mesmo (não há o que pôr no lugar), mas fica no log.
+            self.registrar("estrategia_offline_fora_do_guardrail_a2", rodada, problemas=problemas_offline)
+
+        decisao = DecisaoA2(rodada=rodada, fonte=Fonte.OFFLINE, estrategia=offline)
         if self.agente is not None:
             saida, erro = self.perguntar_ao_modelo(rodada)
             if erro is not None:
                 decisao.substituiu, decisao.erro = Substituicao.FALHA_MODELO, erro
                 self.registrar("falha_modelo_a2", rodada, erro=erro)
             else:
-                limiar = mais_recente(registro.observacao for registro in self.historico)
                 validada, problemas = validar(saida, self.limites, limiar)
                 if validada is not None:
                     decisao.fonte, decisao.estrategia = Fonte.LLM, validada

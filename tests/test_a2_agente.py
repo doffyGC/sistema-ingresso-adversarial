@@ -162,6 +162,7 @@ def test_criterio_toda_decisao_registra_a_justificativa():
     assert [d.rodada for d in decisoes] == [1, 2]
     assert all(d.dados["justificativa"].strip() for d in decisoes)
     assert all(d.dados["justificativa"] == d.dados["estrategia"]["justificativa"] for d in decisoes)
+    assert not eventos(log, "estrategia_offline_fora_do_guardrail_a2")  # a offline também passou no guardrail
 
 
 def test_criterio_a2_so_observa_a_observacao_a2():
@@ -235,6 +236,19 @@ def test_guardrail_do_agente_usa_o_limiar_que_a2_ja_viu():
     a2.decidir(2)
     [rejeicao] = eventos(log, "estrategia_rejeitada_a2")
     assert any("limiar" in p for p in rejeicao.dados["problemas"])
+
+
+def test_estrategia_offline_tambem_passa_pelo_guardrail():
+    """Com um limiar que nenhum tipo cumpre (1 requisição por hora por conta), a política
+    offline não tem o que escolher; o bot a executa, mas o guardrail registra no log."""
+    log = Log()
+    a2 = AgenteA2(PARAMETROS, log=log)
+    a2.decidir(1)
+    a2.observar(observacao(limiares_vistos=[{"maximo": 1, "janela": 3600, "por": "conta"}]))
+    a2.decidir(2)
+    [evento] = eventos(log, "estrategia_offline_fora_do_guardrail_a2")
+    assert evento.rodada == 2
+    assert any("limiar" in p for p in evento.dados["problemas"])
 
 
 def test_agente_nao_guarda_o_que_a2_nao_pode_saber():
