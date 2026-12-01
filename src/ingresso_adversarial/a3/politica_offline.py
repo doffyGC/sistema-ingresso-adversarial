@@ -76,6 +76,8 @@ def politica_offline(obs: ObservacaoA3, recomendacao: Recomendacao) -> PoliticaA
 
     if avaliacao.justica < JUSTICA_MINIMA and dados["limite_por_conta"] > LIMITE_POR_CONTA_APERTADO:
         dados["limite_por_conta"] = LIMITE_POR_CONTA_APERTADO
+        # R2 acima do novo limite viola o guardrail e derrubaria a proposta inteira.
+        dados["r2"]["max_por_conta"] = min(dados["r2"]["max_por_conta"], LIMITE_POR_CONTA_APERTADO)
         motivos.append(
             f"venda concentrada (justiça {avaliacao.justica:.2f}) -> limite por conta {LIMITE_POR_CONTA_APERTADO}"
         )

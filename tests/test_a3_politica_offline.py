@@ -60,6 +60,18 @@ def test_venda_concentrada_aperta_o_limite_por_conta():
     assert "limite por conta" in nova.justificativa
 
 
+def test_apertar_o_limite_por_conta_alinha_o_r2_ja_ligado():
+    anterior = politica(r2={"ativo": True, "max_por_conta": 4, "max_por_cluster": 4}, justificativa="x")
+    obs = observacao(pol=anterior, vendidos_por_cluster={"k0": 8, "k1": 1, "k2": 1})
+
+    nova = politica_offline(obs, Recomendacao())
+
+    assert nova.limite_por_conta == 2
+    assert nova.r2.max_por_conta == 2
+    assert nova.r2.max_por_cluster == 4  # o cluster continua podendo ter mais que uma conta
+    assert violacoes(nova) == []
+
+
 def test_estoque_preso_encurta_o_ttl_com_prorrogacao_unica():
     nova = politica_offline(observacao(estoque_retido=[0.6, 0.5]), Recomendacao())
     assert nova.ttl < 600
