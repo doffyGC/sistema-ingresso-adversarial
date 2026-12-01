@@ -26,6 +26,10 @@ TRANSICOES_PERMITIDAS = {
     (VENDIDO, DISPONIVEL),  # cancelamento com a fila vazia
 }
 
+# Contestação procedente (INV7): a venda cancelada volta ao dono. Fora do diagrama normal,
+# vale só para o dono anterior de uma venda cancelada; ninguém mais pula direto para VENDIDO.
+TRANSICOES_DE_RESTAURACAO = {(DISPONIVEL, VENDIDO), (OFERTADO_FILA, VENDIDO)}
+
 
 class TransicaoInvalida(Exception):
     pass
@@ -35,6 +39,7 @@ class Estoque:
     def __init__(self, ingressos: list[Ingresso], log: Log):
         self.ingressos = {ingresso.id: ingresso for ingresso in ingressos}
         self.log = log
+        self.vendas_canceladas: dict[int, str] = {}  # ingresso -> dono anterior, até ser reservado de novo
 
     def estado(self, ingresso_id: int) -> EstadoIngresso:
         return self.ingressos[ingresso_id].estado
@@ -54,7 +59,10 @@ class Estoque:
         ingresso = self.ingressos[ingresso_id]
         atual = ingresso.estado
 
-        if (atual, novo) not in TRANSICOES_PERMITIDAS:
+        restauracao = (atual, novo) in TRANSICOES_DE_RESTAURACAO
+        if restauracao and (dono is None or self.vendas_canceladas.get(ingresso_id) != dono):
+            raise TransicaoInvalida(f"ingresso {ingresso_id}: só o dono da venda cancelada pode recuperá-lo")
+        if not restauracao and (atual, novo) not in TRANSICOES_PERMITIDAS:
             raise TransicaoInvalida(f"ingresso {ingresso_id}: {atual} -> {novo} não é permitido")
 
         # Cada estado exige a informação que o descreve.
@@ -65,6 +73,10 @@ class Estoque:
         # OFERTADO_FILA sem ofertado_para = o ingresso espera a vez na fila (DA1).
 
         # Só chega aqui se tudo estiver certo: agora muda de uma vez.
+        if atual == VENDIDO:
+            self.vendas_canceladas[ingresso_id] = ingresso.dono
+        elif novo in (RESERVADO, VENDIDO):
+            self.vendas_canceladas.pop(ingresso_id, None)  # outro reservou, ou o dono recuperou
         ingresso.estado = novo
         ingresso.reserva_id = reserva_id
         ingresso.dono = dono

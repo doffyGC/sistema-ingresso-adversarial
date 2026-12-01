@@ -40,3 +40,32 @@ def test_reservado_precisa_da_reserva():
     with pytest.raises(TransicaoInvalida):
         estoque.mudar_estado(1, EstadoIngresso.RESERVADO, "teste")
     assert estoque.estado(1) == EstadoIngresso.DISPONIVEL
+
+
+def vendido_e_cancelado(dono="ana"):
+    estoque = novo_estoque()
+    estoque.mudar_estado(1, EstadoIngresso.RESERVADO, "teste", reserva_id="R1")
+    estoque.mudar_estado(1, EstadoIngresso.VENDIDO, "teste", dono=dono)
+    estoque.mudar_estado(1, EstadoIngresso.DISPONIVEL, "cancelamento")
+    return estoque
+
+
+def test_dono_da_venda_cancelada_pode_recuperar_o_ingresso():
+    estoque = vendido_e_cancelado("ana")
+    estoque.mudar_estado(1, EstadoIngresso.VENDIDO, "contestação", dono="ana")
+    assert estoque.ingressos[1].dono == "ana"
+
+
+def test_outra_conta_nao_usa_a_restauracao_para_pular_a_reserva():
+    estoque = vendido_e_cancelado("ana")
+    with pytest.raises(TransicaoInvalida):
+        estoque.mudar_estado(1, EstadoIngresso.VENDIDO, "teste", dono="bia")
+    assert estoque.estado(1) == EstadoIngresso.DISPONIVEL
+
+
+def test_depois_de_reservado_por_outro_o_dono_anterior_perde_a_restauracao():
+    estoque = vendido_e_cancelado("ana")
+    estoque.mudar_estado(1, EstadoIngresso.RESERVADO, "teste", reserva_id="R2")
+    estoque.mudar_estado(1, EstadoIngresso.DISPONIVEL, "expirou")
+    with pytest.raises(TransicaoInvalida):
+        estoque.mudar_estado(1, EstadoIngresso.VENDIDO, "contestação", dono="ana")
