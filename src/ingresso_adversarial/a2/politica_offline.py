@@ -12,6 +12,10 @@ observou**, não de uma lista de estratégias executada em ordem.
   e pré-autorização tiram a vantagem de reter; devolução que não volta ao público aponta para
   a fila; cancelamento empurra para comprar de verdade. Tipos que já deram resultado pior que
   o atual ficam de fora.
+- Só entra um tipo que **cabe no limiar já visto**: calibrado, ele passa no mesmo guardrail que
+  o LLM (``problemas_da_estrategia`` com o limiar). Um tipo que não cabe é trocado mesmo que o
+  ganho não tenha caído. O INTENSIVO, por exemplo, precisa de mais de 30 req/min em poucas
+  contas; com um limiar por conta baixo, isso fica acima dele, e o tipo sai da disputa.
 
 Dois pontos não saem de um sinal, e por isso ficam explicados aqui (e em ``docs/agente-a2.md``):
 
@@ -32,7 +36,7 @@ from dataclasses import dataclass
 from ..contratos import Categoria, EstrategiaA2, ObservacaoA2, TipoEstrategiaA2
 from .avaliacao import RegistroA2
 from .limiar import LimiarVisto, mais_recente
-from .repertorio import REPERTORIO, RPM_HUMANO, LimitesA2
+from .repertorio import REPERTORIO, RPM_HUMANO, LimitesA2, problemas_da_estrategia
 
 FOLGA = 0.8  # opera a 80% do limiar descoberto
 
@@ -168,6 +172,13 @@ def calibrar(tipo: TipoEstrategiaA2, sinais: Sinais, limites: LimitesA2) -> tupl
     return p, ajustes
 
 
+def cabe(tipo: TipoEstrategiaA2, sinais: Sinais, limites: LimitesA2) -> bool:
+    """O tipo, calibrado, passa no guardrail com o limiar que A2 já viu (o mesmo cobrado do LLM)."""
+    parametros, _ = calibrar(tipo, sinais, limites)
+    estrategia = EstrategiaA2(tipo=tipo, justificativa="calibrada", **parametros)
+    return not problemas_da_estrategia(estrategia, limites, sinais.limiar)
+
+
 def decidir(historico: list[RegistroA2], limites: LimitesA2) -> EstrategiaA2:
     """Estratégia da próxima rodada a partir do que A2 observou nas anteriores."""
     rodada = len(historico) + 1
@@ -188,14 +199,16 @@ def decidir(historico: list[RegistroA2], limites: LimitesA2) -> EstrategiaA2:
         piorou = ganho < anterior if anterior is not None else ganho <= 0
         comparacao = f"ganho {ganho:.0f}" + (f" contra {anterior:.0f} na rodada anterior" if anterior is not None else "")
 
-        if not piorou:
+        atual_cabe = cabe(atual, sinais, limites)
+        if not piorou and atual_cabe:
             tipo = atual
             motivo = f"Rodada {rodada - 1} com {atual.value}: {comparacao}. O resultado não caiu, então mantém o tipo."
         else:
             melhores = melhor_ganho(historico)
 
-            def aceitavel(candidato: TipoEstrategiaA2) -> bool:  # fica de fora o atual e o que já rendeu menos que agora
-                return candidato != atual and melhores.get(candidato, math.inf) > ganho
+            def aceitavel(candidato: TipoEstrategiaA2) -> bool:
+                # Fica de fora o atual, o que já rendeu menos que agora e o que não cabe no limiar visto.
+                return candidato != atual and melhores.get(candidato, math.inf) > ganho and cabe(candidato, sinais, limites)
 
             pelos_sinais = [tipo for tipo in candidatos(sinais) if aceitavel(tipo)]
             pelo_historico = [tipo for tipo in sem_sinal(historico, ganho, limites) if aceitavel(tipo)]
@@ -208,13 +221,22 @@ def decidir(historico: list[RegistroA2], limites: LimitesA2) -> EstrategiaA2:
                     else "nenhum sinal decide, e é o tipo ainda não testado que paga mais ingressos"
                 )
             else:
-                outros = {t: g for t, g in melhores.items() if t != atual}
-                tipo = max(outros, key=outros.get) if outros else TipoEstrategiaA2.COMPRAR
-                por_que = "todos os outros já renderam menos; volta ao melhor resultado que teve"
-            motivo = (
-                f"Rodada {rodada - 1} com {atual.value}: {comparacao}. O resultado piorou, então troca "
-                f"para {tipo.value}: {por_que}."
-            )
+                # Já rendeu menos que agora, mas cabe no limiar: do melhor resultado para o pior.
+                restantes = [t for t in sem_sinal(historico, -math.inf, limites) if t != atual and cabe(t, sinais, limites)]
+                if restantes:
+                    tipo, por_que = restantes[0], "todos os outros já renderam menos; volta ao melhor resultado que teve"
+                elif atual_cabe:
+                    tipo, por_que = atual, "nenhum outro tipo cabe abaixo do limiar visto"
+                else:
+                    # Só com um limiar absurdo, abaixo de 1 req/min mesmo dividindo por todas as
+                    # contas ou origens: nenhum tipo opera abaixo dele. O agente registra no log.
+                    tipo, por_que = TipoEstrategiaA2.REGULAR, "nenhum tipo cabe abaixo do limiar visto; opera no mínimo"
+            if piorou:
+                porque_troca = "O resultado piorou"
+            else:
+                porque_troca = f"O resultado não caiu, mas {atual.value} não cabe abaixo do limiar visto"
+            motivo = f"Rodada {rodada - 1} com {atual.value}: {comparacao}. {porque_troca}, então "
+            motivo += f"fica em {tipo.value}: {por_que}." if tipo == atual else f"troca para {tipo.value}: {por_que}."
 
     parametros, ajustes = calibrar(tipo, sinais, limites)
     justificativa = f"{motivo} O que as respostas mostraram: {sinais.descrever()}."

@@ -261,3 +261,46 @@ def test_politica_offline_sempre_passa_no_guardrail_e_justifica():
         escolha = decidir_offline(historico, LIMITES)
         assert validar(escolha, LIMITES) == (escolha, [])
         assert escolha.justificativa.strip()
+
+
+LIMIARES_VISTOS = [
+    None,
+    {"maximo": 30, "janela": 60, "por": "origem"},
+    {"maximo": 30, "janela": 60, "por": "conta"},
+    {"maximo": 2, "janela": 60, "por": "origem"},
+    {"maximo": 5, "janela": 60, "por": "conta"},  # baixo demais para o INTENSIVO
+]
+
+
+@pytest.mark.parametrize("ganhos", [(100.0, 50.0), (100.0, 150.0)], ids=["piorou", "nao piorou"])
+@pytest.mark.parametrize("atual", list(TipoEstrategiaA2))
+@pytest.mark.parametrize("limiar", LIMIARES_VISTOS, ids=lambda limiar: "sem limiar" if limiar is None else "{maximo}/{janela}s por {por}".format(**limiar))
+def test_politica_offline_passa_no_guardrail_com_o_limiar_visto(limiar, atual, ganhos):
+    """A política offline passa no mesmo guardrail cobrado do LLM, com o limiar que A2 já viu."""
+    com_429 = {"limiares_vistos": [limiar], "respostas_por_categoria": {"LIMITE_REQUISICOES": 3}} if limiar else {}
+    historico = [registro(atual, ganho=ganhos[0]), registro(atual, ganho=ganhos[1], **com_429)]
+    escolha = decidir_offline(historico, LIMITES)
+    visto = LimiarVisto(**limiar) if limiar else None
+    assert validar(escolha, LIMITES, visto) == (escolha, [])
+    assert escolha.justificativa.strip()
+
+
+def test_tipo_que_nao_cabe_no_limiar_visto_e_trocado_mesmo_sem_piorar():
+    """Com 5 req/60 s por conta, o INTENSIVO precisaria de mais de 30 req/min em até 5 contas
+    (6,2 por conta, acima do limiar). Ele não cabe, então sai, mesmo sem o ganho cair."""
+    limiar = {"maximo": 5, "janela": 60, "por": "conta"}
+    visto = LimiarVisto(**limiar)
+    parametros, _ = calibrar(TipoEstrategiaA2.INTENSIVO, Sinais(limiar=visto), LIMITES)
+    intensivo = EstrategiaA2(tipo=TipoEstrategiaA2.INTENSIVO, justificativa="ok", **parametros)
+    assert validar(intensivo, LIMITES, visto)[0] is None  # calibrado, ainda passa do limiar
+
+    historico = [
+        registro(
+            TipoEstrategiaA2.INTENSIVO, ganho=13000.0,
+            respostas_por_categoria={"OK": 40, "LIMITE_REQUISICOES": 60}, limiares_vistos=[limiar],
+        )
+    ]
+    escolha = decidir_offline(historico, LIMITES)
+    assert escolha.tipo != TipoEstrategiaA2.INTENSIVO
+    assert validar(escolha, LIMITES, visto) == (escolha, [])
+    assert "não cabe abaixo do limiar" in escolha.justificativa
