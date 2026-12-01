@@ -53,7 +53,16 @@ houver moderação, `executar_rodada` faz as duas etapas de uma vez.
 A escolha do provedor é `criar_modelo()`, em `src/ingresso_adversarial/modelos.py`, a mesma
 do agente de A3 (#11). Pela D3, é Anthropic (`claude-opus-5-5`) se houver `ANTHROPIC_API_KEY`,
 senão Groq (`openai/gpt-oss-120b`) se houver `GROQ_API_KEY`, senão nenhum (modo offline). As
-chaves vêm do ambiente.
+chaves vêm do ambiente: `criar_modelo()` só lê `os.environ`, e nada carrega o `.env` sozinho.
+Para usar o `.env` (copiado do `.env.example`), passe-o ao `uv`:
+
+```bash
+uv run --env-file .env python seu_script.py
+```
+
+Sem o `--env-file` (ou as variáveis exportadas no shell), as chaves não chegam e o agente fica
+em modo offline. Para usar o Groq tendo também uma chave da Anthropic (sem crédito, por
+exemplo), deixe `ANTHROPIC_API_KEY` vazia no `.env`: chave vazia conta como ausente.
 
 ## Repertório
 
@@ -83,6 +92,9 @@ Duas regras valem para todos os tipos:
   `requisicoes_por_minuto_max`, em `[a2]` de `config/parametros.toml`;
 - o limiar que um 429 já revelou a A2, se revelou. Acima dele, as requisições só levam 429. O
   critério é o ritmo por origem, ou por conta, conforme o limiar (`LimiarVisto`).
+
+O guardrail vale para as duas fontes de decisão: a saída do LLM e a estratégia da política
+offline passam pela mesma conferência, com o mesmo limiar.
 
 Incluir um tipo é incluir uma entrada no `REPERTORIO`: descrição, regras e parâmetros de base.
 
@@ -158,6 +170,11 @@ Roda sem chave de API e substitui o LLM quando o guardrail rejeita a saída dele
   segunda rodada, tudo sai do histórico.
 - **O ganho não caiu:** mantém o tipo e recalibra os parâmetros pelo que aprendeu. Se um 429
   revelou o limiar, por exemplo, opera a 80% dele, com mais origens.
+- **O tipo não cabe no limiar visto:** troca, mesmo que o ganho não tenha caído. Um tipo só
+  entra se, calibrado, passa no guardrail com o limiar que A2 já viu (`cabe`). O caso típico é o
+  `INTENSIVO`: ele precisa de mais de 30 req/min em até metade das contas, e com um limiar por
+  conta baixo (5 requisições a cada 60 s, por exemplo) isso fica acima do limiar em qualquer
+  calibragem. Ele então sai da disputa, como os tipos que já renderam menos.
 - **O ganho caiu** (ou a primeira rodada deu prejuízo): troca de tipo. O tipo novo sai dos
   sinais da última observação:
 
@@ -179,9 +196,10 @@ parâmetros de base, que são fixos. É a parte da política offline que menos s
 e a justificativa diz quando foi ela que decidiu ("nenhum sinal decide"). A justificativa
 também registra a comparação de ganhos, os sinais vistos e os ajustes feitos.
 
-A troca acontece em qualquer queda, como a issue pede. Uma queda pequena (por exemplo, só o
-custo da pré-autorização) também troca; uma tolerância evitaria trocas por ruído, mas mudaria a
-regra da issue, então fica como decisão do grupo.
+A troca acontece em qualquer queda, como a issue pede, e a revisão do PR decidiu mantê-la assim.
+O ruído é real: na rodada 5 do exemplo offline abaixo, a troca veio só do custo da
+pré-autorização, e a comparação é sempre com a rodada anterior, mesmo quando A3 mudou a política
+entre as duas. Uma tolerância muda a política offline, e por isso fica para uma issue própria.
 
 ### Agente com LLM
 
@@ -223,6 +241,11 @@ Toda decisão gera um evento `decisao_a2` (quem `A2`, tick 0 da rodada) com:
   offline entrou no lugar do LLM);
 - `estrategia` e `justificativa`.
 
+A estratégia da política offline também passa pelo guardrail. Como ela só escolhe tipos que cabem
+no limiar visto, a conferência só falha se nenhum tipo cabe (um limiar abaixo de 1 req/min mesmo
+dividido por todas as contas ou origens). Nesse caso não há o que pôr no lugar: o bot executa a
+estratégia assim mesmo, e o log recebe `estrategia_offline_fora_do_guardrail_a2` com os problemas.
+
 Sem um log da orquestração, o agente cria o seu (`AgenteA2.log`), e a rejeição vai para ele: ela
 nunca fica só em memória. `AgenteA2.decisoes` guarda cada `DecisaoA2`, inclusive os problemas
 apontados pelo guardrail ou o erro do provedor.
@@ -230,7 +253,9 @@ apontados pelo guardrail ou o erro do provedor.
 ## Exemplo: três rodadas com o Groq
 
 Validação com a chave real do Groq (semente 42), com A3 endurecendo a política à mão.
-As três decisões vieram do LLM, sem nenhuma substituição:
+As três decisões vieram do LLM, sem nenhuma substituição. Ela rodou antes da revisão do PR,
+com o `modelos.py` da primeira versão (`7d104c0`), que lia o `.env` por conta própria; hoje a
+escolha do provedor é o `criar_modelo()` do #17, e as chaves entram pelo `--env-file`:
 
 | Rodada | Política de A3 | Decisão do LLM | Ingressos de A2 (premium) | Ganho de A2 |
 |-:|---|---|---|-:|
