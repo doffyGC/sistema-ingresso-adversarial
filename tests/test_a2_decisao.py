@@ -4,6 +4,7 @@ import pytest
 
 from ingresso_adversarial import carregar_parametros
 from ingresso_adversarial.a2 import REPERTORIO, LimiarVisto, LimitesA2, RegistroA2, avaliar, decidir_offline, validar
+from ingresso_adversarial.a2.limiar import mais_recente
 from ingresso_adversarial.a2.politica_offline import Sinais, calibrar
 from ingresso_adversarial.contratos import EstrategiaA2, ObservacaoA2, TipoEstrategiaA2
 
@@ -259,7 +260,8 @@ def test_politica_offline_sempre_passa_no_guardrail_e_justifica():
     ]
     for historico in historicos:
         escolha = decidir_offline(historico, LIMITES)
-        assert validar(escolha, LIMITES) == (escolha, [])
+        limiar = mais_recente(r.observacao for r in historico)  # o mesmo limiar que o agente usa
+        assert validar(escolha, LIMITES, limiar) == (escolha, [])
         assert escolha.justificativa.strip()
 
 
