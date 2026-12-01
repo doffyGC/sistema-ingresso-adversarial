@@ -62,7 +62,9 @@ uv run --env-file .env python seu_script.py
 
 Sem o `--env-file` (ou as variáveis exportadas no shell), as chaves não chegam e o agente fica
 em modo offline. Para usar o Groq tendo também uma chave da Anthropic (sem crédito, por
-exemplo), deixe `ANTHROPIC_API_KEY` vazia no `.env`: chave vazia conta como ausente.
+exemplo), deixe `ANTHROPIC_API_KEY` vazia no `.env`: chave vazia conta como ausente. O
+`--env-file` não sobrescreve o que já está no shell; se `ANTHROPIC_API_KEY` estiver exportada
+lá, remova-a antes (`unset ANTHROPIC_API_KEY`).
 
 ## Repertório
 
