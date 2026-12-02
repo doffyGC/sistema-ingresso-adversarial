@@ -126,7 +126,7 @@ A análise dessas evidências é o relatório da #13.
 | Critério | Como foi verificado |
 |---|---|
 | Execução completa em modo offline, sem chave | `tests/test_cli.py::test_criterio_execucao_offline_completa_sem_chave` e a execução de referência acima |
-| Execução completa em modo LLM com chave do Groq | Pendente: precisa de uma chave real; os testes usam o modelo falso (`test_orquestracao.py`) |
+| Execução completa em modo LLM com chave do Groq | Executada com chave real (`--rodadas 5 --semente 42 --modo llm`, `openai/gpt-oss-120b`): as 5 rodadas terminam, e A2 decide pelo LLM em todas. **A3 ainda cai na política offline com o Groq** (ver Limitações). Nos testes, o modelo falso (`test_orquestracao.py`) |
 | Offline: mesma semente → mesmo log | `tests/test_orquestracao.py::test_criterio_offline_mesma_semente_mesmo_log` e duas execuções da CLI comparadas com `cmp` |
 | Alguém de fora do grupo roda seguindo só o README | Seção "Trabalho 2 — protótipo" do README |
 
@@ -134,6 +134,13 @@ A análise dessas evidências é o relatório da #13.
 
 - Ninguém contesta um cancelamento na simulação: a contestação existe na moderação
   (`Moderacao.contestar`), mas a orquestração não sorteia quem contesta.
+- **A3 com o Groq cai sempre na política offline.** O Groq recusa saída estruturada junto
+  com tools (`400: json mode cannot be combined with tool/function calling`), e A3 pede as
+  duas (`output_schema=PoliticaA3` e a tool `ler_indicadores`). O log registra
+  `a3_modelo_falhou` em toda rodada em que A3 decide, e a execução segue. A2 já contorna o
+  mesmo erro com um `parser_model` ([`agente-a2.md`](agente-a2.md)); a correção de A3 é do
+  módulo do agente A3 ([`agente-a3.md`](agente-a3.md)). Com a chave da Anthropic, que tem
+  saída estruturada nativa, o erro não deveria ocorrer (não testado: sem essa chave).
 - No modo LLM, a mesma semente não garante o mesmo log: a resposta do modelo varia.
 - Com a mesma semente em todas as rodadas, a população A1 não muda. Variar a população é
   rodar com outra `--semente`.
