@@ -1,0 +1,34 @@
+%% Ciclo das rodadas no Trabalho 2 (docs/orquestracao.md). Fonte editável; exportada para orquestracao-t2.svg e .png.
+%% As cores seguem a legenda da seção 3.1: verde A1, vermelho A2, azul A3 e amarelo para o que vai ao log.
+%% Linha contínua: decisão e ação dentro da rodada N. Linha tracejada: observação que só pesa na rodada N+1.
+flowchart LR
+    A2["<b>1. A2 decide</b><br/>EstrategiaA2 + justificativa<br/>(Agno ou offline, guardrail)"]
+    A3["<b>1. A3 decide</b><br/>PoliticaA3 + justificativa<br/>(Agno ou offline, guardrails)"]
+    bot["<b>Bot de A2</b><br/>executa a estratégia"]
+    A1["<b>A1</b><br/>população simulada"]
+    plat["<b>2. Abertura de vendas</b><br/>Borda + núcleo, tick a tick,<br/>com a política vigente"]
+    det["<b>3. Detector e moderação</b><br/>recomenda e cancela<br/>cluster confirmado"]
+    obs2["<b>4. ObservacaoA2</b><br/>só respostas da Borda"]
+    obs3["<b>4. ObservacaoA3</b><br/>telemetria com ids opacos"]
+    ind["<b>4. Indicadores</b><br/>verdade da rodada,<br/>nunca para os agentes"]
+    log[("<b>Log JSONL</b><br/>decisões, ações,<br/>resultado_rodada")]
+
+    A2 --> bot --> plat
+    A1 --> plat
+    A3 --> plat
+    plat --> det
+    det --> obs2
+    det --> obs3
+    det --> ind --> log
+
+    obs2 -. "rodada N+1" .-> A2
+    obs3 -. "rodada N+1" .-> A3
+
+    classDef leg fill:#e3f4e1,stroke:#2e7d32,color:#000
+    classDef adv fill:#fde2e2,stroke:#c62828,color:#000
+    classDef def fill:#e3edfb,stroke:#1f5fbf,color:#000
+    classDef ativo fill:#fff4c2,stroke:#b8860b,color:#000
+    class A1 leg
+    class A2,bot,obs2 adv
+    class A3,plat,det,obs3 def
+    class ind,log ativo
