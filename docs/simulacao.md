@@ -129,9 +129,10 @@ do TTL.
 - falsos positivos: contas A1 barradas por um controle (limite de requisições, R2, R3),
   rebaixadas na fila ou com venda cancelada.
 
-`contestacoes` fica em 0 por enquanto, porque a contestação depende do INV7 (#11). `ganho_a2` é
-o ganho de A2 medido pela verdade da rodada, com a mesma conta da avaliação que A2 faz de si
-(#10, [`agente-a2.md`](agente-a2.md)); numa rodada sem bot de A2, fica em 0.
+`contestacoes` fica em 0 por enquanto: as contestações acontecem depois da abertura, na
+moderação de A3 (#11, [`agente-a3.md`](agente-a3.md)). `ganho_a2` é o ganho de A2 medido pela
+verdade da rodada, com a mesma conta da avaliação que A2 faz de si (#10,
+[`agente-a2.md`](agente-a2.md)); numa rodada sem bot de A2, fica em 0.
 
 ## Critérios de aceite da #9
 

@@ -242,6 +242,7 @@ class ObservacaoA3(BaseModel):
     periodicidade: int | None = None  # picos de devolução a cada N ticks, se houver
     vendidos: int = 0
     nao_vendidos: int = 0
+    vendidos_por_cluster: dict[str, int] = {}  # concentração da venda (justiça da alocação)
     contas_marcadas: list[str] = []
     contas_rebaixadas: list[str] = []
     desistencias: int = 0
