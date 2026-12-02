@@ -27,3 +27,13 @@ def test_modo_llm_sem_chave_para_com_mensagem_em_vez_de_cair_no_offline(tmp_path
     assert main(["--modo", "llm", "--saida", str(saida)]) == 2
     assert "GROQ_API_KEY" in capsys.readouterr().err
     assert not saida.exists()
+
+
+def test_parametros_sao_carregados_uma_vez_por_execucao(tmp_path, monkeypatch):
+    from ingresso_adversarial import __main__ as cli
+
+    chamadas = []
+    original = cli.carregar_parametros
+    monkeypatch.setattr(cli, "carregar_parametros", lambda: chamadas.append(1) or original())
+    assert main(["--rodadas", "1", "--saida", str(tmp_path / "execucao.jsonl")]) == 0
+    assert len(chamadas) == 1

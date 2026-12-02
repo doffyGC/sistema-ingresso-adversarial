@@ -25,8 +25,8 @@ SEM_CHAVE = (
 )
 
 
-def _argumentos(argv: list[str] | None) -> argparse.Namespace:
-    padrao = carregar_parametros().simulacao
+def _argumentos(argv: list[str] | None, parametros: Parametros) -> argparse.Namespace:
+    padrao = parametros.simulacao
     parser = argparse.ArgumentParser(
         prog="python -m ingresso_adversarial",
         description="Executa as rodadas adaptativas entre A2 (cambista) e A3 (plataforma).",
@@ -46,8 +46,7 @@ def _argumentos(argv: list[str] | None) -> argparse.Namespace:
     return argumentos
 
 
-def _parametros(rodadas: int, semente: int) -> Parametros:
-    parametros = carregar_parametros()
+def _parametros(parametros: Parametros, rodadas: int, semente: int) -> Parametros:
     simulacao = parametros.simulacao.model_copy(update={"rodadas": rodadas, "semente": semente})
     return parametros.model_copy(update={"simulacao": simulacao})
 
@@ -70,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         O código de saída: 0 em sucesso, 2 no modo LLM sem chave.
     """
-    argumentos = _argumentos(argv)
+    parametros = carregar_parametros()
+    argumentos = _argumentos(argv, parametros)
     modelo_a2 = modelo_a3 = None
     if argumentos.modo == "llm":
         # Um modelo por agente: cada um guarda o próprio estado de cliente.
@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
             print(SEM_CHAVE, file=sys.stderr)
             return 2
 
-    execucao = executar(_parametros(argumentos.rodadas, argumentos.semente), modelo_a2, modelo_a3)
+    execucao = executar(_parametros(parametros, argumentos.rodadas, argumentos.semente), modelo_a2, modelo_a3)
     saida = argumentos.saida or Path("logs") / f"execucao-s{argumentos.semente}-{argumentos.modo}.jsonl"
     execucao.log.salvar(saida)
     print(_resumo(execucao))
