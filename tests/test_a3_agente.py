@@ -1,7 +1,9 @@
 """Agente A3 com Agno: decide a política uma vez por rodada (#11, D1, D3)."""
 
 import sys
+from dataclasses import dataclass
 
+import pytest
 from bot_falso import BotRecaptura
 from conftest import politica
 from modelo_falso import ModeloFalso
@@ -35,28 +37,69 @@ def resposta(**mudancas) -> str:
     return politica(**{"justificativa": "periodicidade: liga r1", **mudancas}).model_dump_json()
 
 
+def rodada(texto: str, ler: bool = False, parser: bool = True) -> list:
+    """Os passos de uma decisão: a tool (se lida), a resposta e, sem saída nativa, o parser."""
+    return ([LER] if ler else []) + [texto] + ([texto] if parser else [])
+
+
+@dataclass
+class ModeloFalsoNativo(ModeloFalso):
+    """Como o Claude: saída estruturada nativa, sem parser."""
+
+    supports_native_structured_outputs: bool = True
+
+
+@dataclass
+class ModeloFalsoComoGroq(ModeloFalso):
+    """Como o Groq: recusa o "modo JSON" (response_format) junto com tools, com o erro 400 real."""
+
+    def invoke(self, messages, assistant_message, *args, **kwargs):
+        if kwargs.get("response_format") is not None and kwargs.get("tools"):
+            raise RuntimeError("Error code: 400 - json mode cannot be combined with tool/function calling")
+        return super().invoke(messages, assistant_message, *args, **kwargs)
+
+
 # ---- fumaça com modelo falso ----
 
 
 def test_fumaca_o_agente_le_os_indicadores_e_devolve_a_politica():
-    modelo = ModeloFalso(roteiro=[LER, resposta(r1={"ativo": True})])
+    modelo = ModeloFalso(roteiro=rodada(resposta(r1={"ativo": True}), ler=True))
     log = Log()
 
     nova = AgenteA3(modelo).decidir(observacao(), recomendacao(), log)
 
     assert nova.r1.ativo
-    resultado_da_tool = [c for papel, c in modelo.recebidas[-1] if papel == "tool"]
+    resultado_da_tool = [c for papel, c in modelo.recebidas[1] if papel == "tool"]
     assert resultado_da_tool and "periodicidade" in resultado_da_tool[0] and "avaliacao" in resultado_da_tool[0]
     [decisao] = log.do_tipo("decisao_a3")
     assert decisao.dados["origem"] == "llm"
     assert decisao.dados["justificativa"] == "periodicidade: liga r1"
 
 
+@pytest.mark.parametrize(
+    "classe, usa_parser", [(ModeloFalsoComoGroq, True), (ModeloFalsoNativo, False)], ids=["como o Groq", "como o Claude"]
+)
+def test_saida_estruturada_com_e_sem_suporte_nativo(classe, usa_parser):
+    """O Groq recusa "modo JSON" junto com tools (erro 400 visto com a chave real, PR #18). Sem
+    saída estruturada nativa, o agente decide com a tool e um parser sem tools converte a resposta."""
+    modelo = classe(roteiro=rodada(resposta(r1={"ativo": True}), ler=True, parser=usa_parser))
+    agente = AgenteA3(modelo)
+    log = Log()
+
+    nova = agente.decidir(observacao(), recomendacao(), log)
+
+    assert (agente.agente.parser_model is not None) == usa_parser
+    assert log.do_tipo("a3_modelo_falhou") == []
+    assert nova.r1.ativo
+    assert log.do_tipo("decisao_a3")[0].dados["origem"] == "llm"
+    assert modelo.roteiro == []
+
+
 def test_politica_do_llm_fora_dos_limites_e_rejeitada():
     log = Log()
     obs = observacao()
 
-    nova = AgenteA3(ModeloFalso(roteiro=[resposta(ttl=30)])).decidir(obs, recomendacao(), log)
+    nova = AgenteA3(ModeloFalso(roteiro=rodada(resposta(ttl=30)))).decidir(obs, recomendacao(), log)
 
     assert nova == obs.politica
     [rejeicao] = log.do_tipo("politica_rejeitada")
@@ -67,7 +110,7 @@ def test_texto_livre_do_llm_e_rejeitado():
     log = Log()
     obs = observacao()
 
-    nova = AgenteA3(ModeloFalso(roteiro=["acho melhor ligar tudo"])).decidir(obs, recomendacao(), log)
+    nova = AgenteA3(ModeloFalso(roteiro=rodada("acho melhor ligar tudo"))).decidir(obs, recomendacao(), log)
 
     assert nova == obs.politica
     [rejeicao] = log.do_tipo("politica_rejeitada")
@@ -93,7 +136,9 @@ def test_sem_modelo_usa_a_politica_offline():
 
 
 def test_memoria_a_segunda_rodada_ve_a_decisao_da_primeira():
-    modelo = ModeloFalso(roteiro=[resposta(r1={"ativo": True}), resposta(r1={"ativo": True}, r6={"ativo": True})])
+    modelo = ModeloFalso(
+        roteiro=rodada(resposta(r1={"ativo": True})) + rodada(resposta(r1={"ativo": True}, r6={"ativo": True}))
+    )
     agente = AgenteA3(modelo)
 
     agente.decidir(observacao(rodada=1), recomendacao(), Log())
