@@ -138,3 +138,32 @@ embutido como imagem — no GitHub, a figura apareceria sem nenhum texto.
 
 - **Claude (Anthropic)** — apoio à redação e estruturação da escala de risco, da resposta à
   ameaça prioritária e do diagrama de arquitetura.
+
+## Trabalho 2 — Orquestração das rodadas, execução e evidências
+
+> Desenvolvida em `docs/orquestracao.md` (issue #12).
+
+9. **AGNO.** *Agno Documentation*. Disponível em: `https://docs.agno.com`. Acesso em:
+   01/12/2026. Framework dos agentes A2 e A3; as novas tentativas com espera crescente no
+   limite de requisições do provedor usam os parâmetros `retries`, `delay_between_retries` e
+   `exponential_backoff` do `Model` (versão 3.2.1, fixada no `pyproject.toml`).
+10. **ASTRAL.** *uv: An extremely fast Python package and project manager*. Disponível em:
+    `https://docs.astral.sh/uv/`. Acesso em: 01/12/2026. Gerenciador do ambiente; o
+    `uv run --env-file` é como as chaves de API chegam ao modo LLM.
+
+- Reutiliza a seção **3.3** (`docs/modelo-dinamico.md`): o ciclo ação → resposta →
+  observação → adaptação é o que a orquestração executa.
+
+### Ferramentas utilizadas nesta seção
+
+- **Mermaid (mermaid-cli 11.4.2)** — diagrama do ciclo das rodadas. Fonte editável em
+  `diagramas/orquestracao-t2.mmd`, exportado para `diagramas/orquestracao-t2.svg` e `.png`.
+- **pytest** — testes da orquestração e da CLI (`tests/test_orquestracao.py`,
+  `tests/test_cli.py`, `tests/test_modelos.py`).
+
+### Ferramentas de IA generativa utilizadas nesta seção
+
+- **Claude (Anthropic)** — apoio à implementação do ciclo de rodadas, da CLI e das novas
+  tentativas no limite do provedor, à redação de `docs/orquestracao.md` e da parte do T2 no
+  README e ao diagrama do ciclo. Verificado pelos testes automatizados, por duas execuções
+  da CLI com a mesma semente comparadas byte a byte e pela leitura do log gerado.

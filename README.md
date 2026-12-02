@@ -32,6 +32,7 @@ o custo recaindo progressivamente sobre A1.
 | 3.4 Cenários de ameaça e riscos | [ir](#cenários-de-ameaça-e-riscos) | [`docs/ameacas.md`](docs/ameacas.md), [`docs/riscos.md`](docs/riscos.md) |
 | Resiliência e arquitetura do T2 | [ir](#resiliência-resposta-e-arquitetura-do-trabalho-2) | [`docs/resiliencia.md`](docs/resiliencia.md), [`docs/decisoes-arquitetura.md`](docs/decisoes-arquitetura.md) |
 | Pergunta final | [ir](#pergunta-final) | — |
+| Trabalho 2 — protótipo: execução e evidências | [ir](#trabalho-2--protótipo) | [`docs/orquestracao.md`](docs/orquestracao.md) |
 | Contribuições, referências e uso de IA | [ir](#contribuições-individuais) | [`fontes/referencias.md`](fontes/referencias.md) |
 
 ---
@@ -426,6 +427,62 @@ próximo degrau custe mais a A2 do que ao comprador legítimo, e medir as duas c
 
 ---
 
+## Trabalho 2 — protótipo
+
+> O Trabalho 2 transforma a arquitetura acima em código: o ciclo adaptativo da 3.3 roda por
+> N rodadas entre A2 e A3, com A1 simulado. Desenvolvimento completo, critérios de aceite e
+> limitações em [`docs/orquestracao.md`](docs/orquestracao.md).
+
+### Como executar
+
+Pré-requisito: [uv](https://docs.astral.sh/uv/) instalado. Na raiz do repositório:
+
+```bash
+uv sync                                         # instala Python 3.12 e as dependências
+uv run python -m ingresso_adversarial           # 5 rodadas, semente 42, modo offline
+uv run pytest                                   # testes
+```
+
+O modo offline não precisa de chave: A2 e A3 decidem por políticas determinísticas, e a
+mesma semente gera o mesmo log. Para os agentes decidirem com LLM, copie `.env.example` para
+`.env`, preencha `ANTHROPIC_API_KEY` ou `GROQ_API_KEY` e rode:
+
+```bash
+uv run --env-file .env python -m ingresso_adversarial --modo llm
+```
+
+Argumentos: `--rodadas` (padrão 5), `--semente` (padrão 42), `--modo offline|llm` (padrão
+offline) e `--saida` (padrão `logs/execucao-s<semente>-<modo>.jsonl`). Os demais parâmetros
+ficam em [`config/parametros.toml`](config/parametros.toml).
+
+### Arquitetura dos agentes
+
+![Ciclo das rodadas no Trabalho 2](diagramas/orquestracao-t2.png)
+
+Fonte editável em `diagramas/orquestracao-t2.mmd` (Mermaid). No início de cada rodada, A2 e
+A3 decidem ao mesmo tempo, cada um só com o que as rodadas anteriores mostraram; a abertura
+de vendas executa; A3 analisa e modera; e cada agente recebe só a sua observação. Os
+indicadores com a verdade da rodada vão para o log, nunca para os agentes.
+
+| Módulo | Documento |
+|---|---|
+| Núcleo do ambiente e contratos | [`docs/nucleo-ambiente.md`](docs/nucleo-ambiente.md) |
+| Simulação da abertura e população A1 | [`docs/simulacao.md`](docs/simulacao.md) |
+| Agente A2 (comprador adversarial) | [`docs/agente-a2.md`](docs/agente-a2.md) |
+| Agente A3 (plataforma) | [`docs/agente-a3.md`](docs/agente-a3.md) |
+| Orquestração, execução e evidências | [`docs/orquestracao.md`](docs/orquestracao.md) |
+
+### Como ler as evidências
+
+O terminal mostra, por rodada, os ingressos de A1 e de A2, o ganho de A2 e os controles que
+A3 ligou. O log JSONL tem um evento por linha: a primeira (`execucao`) guarda modo, modelos,
+semente e parâmetros; cada rodada traz as decisões com justificativa (`decisao_a2`,
+`decisao_a3`), as ações e respostas tick a tick e termina em `resultado_rodada`, com as
+observações e os indicadores. A tabela de tipos de evento e um exemplo de leitura estão em
+[`docs/orquestracao.md`](docs/orquestracao.md#como-ler-as-evidências).
+
+---
+
 ## Estrutura do repositório
 
 ```text
@@ -440,14 +497,19 @@ sistema-ingresso-adversarial/
 │   ├── riscos.md                 3.4        escala e pontuação
 │   ├── resiliencia.md            resiliência e arquitetura do T2
 │   ├── decisoes-arquitetura.md   invariantes e decisões verificáveis do T2
+│   ├── orquestracao.md           T2: execução, arquitetura dos agentes e evidências
 │   └── Enunciado.md              cópia do enunciado, para referência
+├── src/ingresso_adversarial/     T2: código do protótipo (python -m ingresso_adversarial)
+├── tests/                        T2: testes (uv run pytest)
+├── config/parametros.toml        T2: parâmetros da simulação
 ├── diagramas/                    cada figura em .svg + .png; os documentos usam o .png
 │   ├── contexto.png              Fig. 1 - DFD nivel 0        (fonte: board FigJam)
 │   ├── contexto-fluxo.png        Fig. 2 - fluxo interno      (fonte: board FigJam)
 │   ├── contexto-legenda.png      legenda das duas            (fonte: board FigJam)
 │   ├── ciclo-adaptativo.png      Fig. 3 - só .png            (fonte: arquivo Figma)
 │   ├── superficie-de-ataque.png  Fig. 4 - só .png            (fonte: arquivo Figma)
-│   └── arquitetura-t2.mmd        Fig. 5 - fonte editavel     (+ .svg, .png)
+│   ├── arquitetura-t2.mmd        Fig. 5 - fonte editavel     (+ .svg, .png)
+│   └── orquestracao-t2.mmd       Fig. 6 - fonte editavel     (+ .svg, .png)
 └── fontes/
     └── referencias.md            colaborativo
 ```
@@ -461,7 +523,7 @@ Derivada do histórico do repositório; cada contribuição abaixo é rastreáve
 |---|---|---|
 | **Guilherme Mundt** | 3.1 — descrição do sistema adversarial | `docs/contexto.md` (delimitação da interação, atores A1–A3, ativos, capacidades e observáveis, restrições, pressupostos P1–P5, interfaces F1–F7, dicionário de fluxos f1–f8), `diagramas/contexto.*`, `contexto-fluxo.*` e `contexto-legenda.*`, resumo da 3.1 no README e referências da seção |
 | **Talysson Aguinario** | 3.2 — modelo estratégico estático | `docs/modelo-estatico.md` (jogo A2 × A3, ações R/I e P/C, matriz de payoffs e justificativa, melhores respostas, ausência de estratégia dominante, equilíbrio em estratégias mistas e limitações) |
-| **Pietro Prauchner** | 3.3 — modelo estratégico dinâmico | `docs/modelo-dinamico.md` (ciclo ação → resposta → observação → adaptação, quatro rodadas com custo para A1, condição econômica da corrida armamentista e perguntas de fechamento), `diagramas/ciclo-adaptativo.*`, resumos da 3.2 e da 3.3 no README, declaração de uso de IA e `docs/Enunciado.md` |
+| **Pietro Prauchner** | 3.3 — modelo estratégico dinâmico | `docs/modelo-dinamico.md` (ciclo ação → resposta → observação → adaptação, quatro rodadas com custo para A1, condição econômica da corrida armamentista e perguntas de fechamento), `diagramas/ciclo-adaptativo.*`, resumos da 3.2 e da 3.3 no README, declaração de uso de IA e `docs/Enunciado.md`; no T2, orquestração das rodadas (`orquestracao.py`, CLI, novas tentativas no limite do provedor), `docs/orquestracao.md`, `diagramas/orquestracao-t2.*` e a parte do T2 no README |
 | **Rafaela Nunes** | 3.4 — superfície de ataque | `docs/superficie-ataque.md` (fronteira de confiança, pontos de exploração PE1–PE8, cobertura de interfaces e pressupostos, cadeias de exploração), `diagramas/superficie-de-ataque.*`, resumo no README e referências da seção |
 | **Lorenzo Ficher** | 3.4 — cenários e riscos; resiliência | `docs/ameacas.md` (cenários T1–T3 e rastreabilidade), `docs/riscos.md` (escala de risco, pontuação dos cenários, ameaça prioritária e risco residual), `docs/resiliencia.md` (controles R1–R6 ligados aos pontos de exploração, observabilidade, adaptação, efeitos colaterais e arquitetura do Trabalho 2), `diagramas/arquitetura-t2.*` e os resumos correspondentes no README |
 | **Inaurrara Rozado** | Arquitetura do Trabalho 2 | `docs/decisoes-arquitetura.md` (invariantes do domínio INV1–INV7, registros de decisão DA1–DA5, comportamento sob falha e critérios de aceite do protótipo), refinamento de `docs/resiliencia.md` e do diagrama `diagramas/arquitetura-t2.*` |
@@ -484,6 +546,7 @@ utilizadas, as tarefas em que foram empregadas e como o conteúdo foi verificado
 | 3.4 (superfície de ataque) | Claude (Anthropic) | Apoio à redação e estruturação dos pontos de exploração, das tabelas de rastreabilidade e do diagrama de superfície de ataque |
 | 3.4 (cenários de ameaça) | Claude (Anthropic) | Apoio à redação dos cenários T1–T3 no formato do enunciado e da tabela de rastreabilidade |
 | 3.4 (riscos) e resiliência | Claude (Anthropic) | Apoio à redação e estruturação da escala de risco, da pontuação dos cenários a partir dos pontos de exploração, da resposta à ameaça prioritária e do diagrama de arquitetura do Trabalho 2 |
+| T2 — orquestração e execução | Claude (Anthropic) | Apoio à implementação do ciclo de rodadas, da CLI e das novas tentativas no limite do provedor, à redação de `docs/orquestracao.md` e da parte do T2 no README e ao diagrama do ciclo; verificado pelos testes automatizados, por duas execuções da CLI com a mesma semente comparadas byte a byte e pela leitura do log gerado |
 
 **Como o conteúdo foi verificado:** todo texto gerado foi revisado manualmente quanto à
 aderência ao enunciado, à consistência com o vocabulário fixado na seção 3.1 (atores,
