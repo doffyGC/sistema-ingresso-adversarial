@@ -8,6 +8,7 @@ dependencies = [
     "agno==3.2.1",
     "anthropic>=2.14.0",
     "groq>=1.7.0",
+    "matplotlib>=3.11.2",
     "pydantic>=2.14.4",
 ]
 
