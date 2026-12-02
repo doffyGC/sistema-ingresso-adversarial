@@ -38,6 +38,7 @@ def executar(
     parametros: Parametros,
     modelo_a2: Model | None = None,
     modelo_a3: Model | None = None,
+    log: Log | None = None,
 ) -> Execucao:
     """Executa as rodadas de ``parametros.simulacao`` com a mesma semente em todas.
 
@@ -48,12 +49,14 @@ def executar(
         parametros: Parâmetros da simulação (rodadas, semente, lote, população).
         modelo_a2: Modelo de A2; ``None`` usa a política offline.
         modelo_a3: Modelo de A3; ``None`` usa a política offline.
+        log: Log a preencher; ``None`` cria um. Passá-lo deixa quem chama gravar as
+            rodadas já concluídas mesmo se a execução for interrompida.
 
     Returns:
         O log e os resultados de cada rodada.
     """
     semente = parametros.simulacao.semente
-    log = Log()
+    log = Log() if log is None else log
     a2 = AgenteA2(parametros, modelo=modelo_a2, log=log)
     a3 = AgenteA3(modelo_a3)
     execucao = Execucao(log)

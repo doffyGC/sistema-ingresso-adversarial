@@ -29,6 +29,24 @@ def test_modo_llm_sem_chave_para_com_mensagem_em_vez_de_cair_no_offline(tmp_path
     assert not saida.exists()
 
 
+def test_execucao_interrompida_grava_as_rodadas_ja_concluidas(tmp_path, monkeypatch):
+    from ingresso_adversarial import orquestracao
+
+    original = orquestracao.montar_resultado
+
+    def falha_na_segunda(abertura, politica, estrategia):
+        if abertura.numero == 2:
+            raise KeyboardInterrupt
+        return original(abertura, politica, estrategia)
+
+    monkeypatch.setattr(orquestracao, "montar_resultado", falha_na_segunda)
+    saida = tmp_path / "execucao.jsonl"
+    with pytest.raises(KeyboardInterrupt):
+        main(["--rodadas", "3", "--modo", "offline", "--saida", str(saida)])
+
+    assert [e.rodada for e in ler_log(saida) if e.tipo == "resultado_rodada"] == [1]
+
+
 def test_parametros_sao_carregados_uma_vez_por_execucao(tmp_path, monkeypatch):
     from ingresso_adversarial import __main__ as cli
 

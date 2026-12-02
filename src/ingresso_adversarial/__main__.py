@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from .config import Parametros, carregar_parametros
+from .eventos import Log
 from .modelos import criar_modelo
 from .orquestracao import Execucao, executar
 
@@ -79,11 +80,15 @@ def main(argv: list[str] | None = None) -> int:
             print(SEM_CHAVE, file=sys.stderr)
             return 2
 
-    execucao = executar(_parametros(parametros, argumentos.rodadas, argumentos.semente), modelo_a2, modelo_a3)
     saida = argumentos.saida or Path("logs") / f"execucao-s{argumentos.semente}-{argumentos.modo}.jsonl"
-    execucao.log.salvar(saida)
+    log = Log()
+    try:
+        execucao = executar(_parametros(parametros, argumentos.rodadas, argumentos.semente), modelo_a2, modelo_a3, log)
+    finally:
+        # Interrompida no meio, a execução ainda deixa no disco as rodadas já concluídas (e pagas).
+        log.salvar(saida)
     print(_resumo(execucao))
-    print(f"\nlog: {saida} ({len(execucao.log.eventos)} eventos)")
+    print(f"\nlog: {saida} ({len(log.eventos)} eventos)")
     return 0
 
 
