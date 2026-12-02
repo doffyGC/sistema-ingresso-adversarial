@@ -32,6 +32,17 @@ desistencia_fila = 0.3          # desiste em vez de entrar na fila
 desistencia_prazo = 0.5         # desiste quando a reserva expira antes de pagar
 desistencia_verificacao = 0.7   # desiste quando a pré-autorização (R3) recusa
 
+# A2 (#10): revenda e custos de tentar, ilustrativos como no T1.
+# A2 continua escalando enquanto a margem de revenda paga a infraestrutura (condição do 3.3).
+[a2]
+revenda_premium = 1200.0        # preço no mercado secundário (f8); o de face é 500
+revenda_pista = 260.0           # o de face é 200
+custo_conta = 15.0              # criar ou comprar uma conta
+custo_origem = 5.0              # cada origem (proxy) usada na rodada
+custo_conta_perdida = 100.0     # conta cancelada a posteriori (#11)
+origens_max = 20                # limites de infraestrutura: o guardrail rejeita acima deles
+requisicoes_por_minuto_max = 1200
+
 # Política com que A3 começa (D5, estado inicial do 3.3):
 # 4 ingressos por conta, TTL de 10 minutos e nenhum controle ligado.
 # Os outros números só valem quando A3 ligar o controle.
