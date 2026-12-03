@@ -185,3 +185,47 @@ Na comparação com o T1, o custo para A1 previsto na 3.3 (falsos positivos e at
 acumulam) não aparece nestas execuções. Os controles que A3 escolheu (limite por conta, R1,
 R2, R5 e R6) são justamente os que [`resiliencia.md`](resiliencia.md) desenhou para não
 acrescentar nenhum passo a quem reserva e paga em tempo.
+
+## Limitações
+
+- **Só o modo offline foi analisado.** No modo offline, A2 e A3 decidem por políticas
+  determinísticas, e as justificativas citadas acima são saídas dessas regras, não o
+  raciocínio de um LLM. A decisão D1 (a justificativa do LLM como evidência) não foi
+  exercitada. O modo LLM ficou de fora por dois motivos registrados em
+  [`orquestracao.md`](orquestracao.md): com o Groq, A3 cai sempre na política offline (a
+  correção está na branch `dev-lorenzo`, ainda fora da `main`), e a chave da Anthropic não
+  foi testada. No modo LLM, a mesma semente também não reproduz o mesmo log.
+- **A ameaça prioritária não foi exercitada.** A política offline de A2 nunca escolhe
+  `IMOBILIZACAO_RECAPTURA`, então a queda de risco 9 → 4 da imobilização não pode ser medida
+  com estes logs.
+- **A população A1 é a mesma em todas as rodadas.** A orquestração usa a mesma semente em
+  todas as rodadas (#12), de propósito: a diferença entre rodadas vem só das decisões. A
+  robustez foi verificada com apenas três sementes.
+- **Os parâmetros são ilustrativos e moldam o resultado.** O lote de 100 ingressos nunca
+  esgota, então não há escassez total, só no setor premium. O teto de 10 contas para A2
+  (`contas_a2_max`) é atingido já na rodada 3: a disputa por identidades para ali por
+  limite do parâmetro, não por decisão de A2.
+- **Cinco rodadas não bastam para ver o ciclo completo.** A3 não relaxou nenhum controle no
+  período, e a política offline de A3 só liga controles. Não dá para dizer se o sistema
+  voltaria a (R, P) e reabriria a escalada.
+- **O mapeamento para a matriz 2×2 é uma simplificação.** Cinco tipos de estratégia de A2
+  contam como Intensivo, e qualquer controle ligado conta como Controlar. A análise acima
+  mostra que é justamente dentro de "Intensivo" que A2 se adapta.
+- **Ninguém contesta um cancelamento.** A contestação existe na moderação de A3, mas a
+  simulação não sorteia quem contesta (limitação registrada em
+  [`orquestracao.md`](orquestracao.md)), e nenhuma conta foi cancelada nestas execuções.
+
+## Melhorias
+
+1. **Rodar e analisar o modo LLM** depois que a correção de A3 com o Groq entrar na `main`,
+   comparando, na mesma semente, as decisões e justificativas do LLM com as da política
+   offline.
+2. **Exercitar a imobilização:** permitir fixar a estratégia de A2 numa rodada (por exemplo,
+   `IMOBILIZACAO_RECAPTURA`) e medir recapturas, estoque retido e ganho de A2 com e sem R1,
+   R2, R3 e R5. Esses números dariam a evidência do risco 9 → 4.
+3. **Dar a A3 a opção de relaxar:** uma política offline que desliga controles quando os
+   sinais somem permitiria observar o ciclo completo da 3.2.
+4. **Criar escassez total:** rodar com lote menor ou mais compradores A1, para que os
+   controles disputem a quantidade, e não só o setor premium.
+5. **Relatório de várias execuções:** juntar vários logs (sementes diferentes) num só
+   relatório, com média e dispersão de cada indicador por rodada.
