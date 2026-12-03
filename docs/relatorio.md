@@ -229,3 +229,48 @@ acrescentar nenhum passo a quem reserva e paga em tempo.
    controles disputem a quantidade, e não só o setor premium.
 5. **Relatório de várias execuções:** juntar vários logs (sementes diferentes) num só
    relatório, com média e dispersão de cada indicador por rodada.
+
+## Roteiro do vídeo
+
+Cada integrante grava a própria parte, e a edição é combinada depois (a gravação e a
+edição ficam fora da #13). A ordem segue o caminho de um dado pelo sistema: do contrato ao
+log e do log à análise. Os tempos são uma sugestão para cerca de 12 minutos; o grupo ajusta
+ao limite do enunciado.
+
+| # | Parte | Quem | Tempo | O que mostrar |
+|-:|---|---|-:|---|
+| 1 | Abertura: o problema e a pergunta central | Guilherme | 1 min | A venda de ingressos de alta demanda, os atores A1, A2 e A3 e a pergunta: como as decisões de um agente influenciam o adversário nas rodadas seguintes? |
+| 2 | Núcleo do ambiente e contratos (#8) | Inaurrara | 1,5 min | A Borda como única entrada, o estoque e os invariantes, os contratos entre módulos e o log JSONL |
+| 3 | Simulação da abertura e população A1 (#9) | Guilherme | 1,5 min | Uma abertura de 30 minutos, os perfis de A1 (ansioso, sem cartão, prazo curto) e a telemetria que A3 recebe |
+| 4 | Agente A2 (#10) | Rafaela | 1,5 min | O repertório de estratégias, o que A2 consegue observar, a avaliação econômica e o guardrail |
+| 5 | Agente A3 (#11) | Lorenzo | 1,5 min | O detector, os controles R1–R6, a moderação e os guardrails da política |
+| 6 | Orquestração e execução (#12) | Pietro | 1,5 min | O ciclo das rodadas e a execução ao vivo de `uv run python -m ingresso_adversarial`, com o resumo no terminal |
+| 7 | Resultados e análise (#13) | Talysson | 2,5 min | O comando do relatório, a tabela da 3.3, a comparação com a 3.2 e a resposta à pergunta central (roteiro abaixo) |
+| 8 | Limitações, melhorias e fechamento | Talysson | 1 min | As limitações desta seção e a resposta à pergunta central em uma frase |
+
+### Parte 7 — Resultados e análise (Talysson)
+
+1. **Do log ao relatório** (tela: terminal). "A execução grava um log com cada decisão e
+   cada resposta. Um segundo comando transforma esse log no relatório":
+   `uv run python -m ingresso_adversarial.relatorio logs/execucao-s42-offline.jsonl`.
+2. **O que aconteceu** (tela: tabela "O que aconteceu, rodada a rodada" e gráfico de
+   ingressos). "Na rodada 1, A2 levou 19 dos 20 ingressos premium. A3 limitou a 2 por
+   conta, e A2 caiu para 10 ingressos. A2 viu o limite na resposta da Borda e dobrou as
+   contas: voltou a 20 na rodada 3."
+3. **A virada da informação** (tela: justificativas das rodadas 3 e 4). "Então A3 ligou a
+   mensagem genérica. A2 passou a receber recusas sem motivo e, na própria justificativa,
+   diz que cortou o ritmo pela metade porque a recusa não diz o motivo. É a virada da
+   rodada 3 do nosso modelo dinâmico, acontecendo na simulação."
+4. **Comparação com o modelo estático** (tela: tabela da 3.2). "A3 seguiu a melhor resposta
+   prevista em todas as adaptações. A2, em metade: em vez de recuar para Regular, mudou de
+   forma dentro de Intensivo e ganhou mais. A matriz trata Intensivo como uma ação fixa; o
+   repertório de A2 cresce."
+5. **A resposta** (tela: ganho de A2 caindo de 13 280 para 7 400). "As decisões de um
+   agente influenciam o adversário pelo que deixam o adversário observar. A2 primeiro
+   disputou identidades e, quando a margem caiu, passou a comprar de verdade."
+
+### Parte 8 — Limitações e fechamento (Talysson)
+
+"Analisamos o modo offline, com três sementes. A2 nunca tentou a imobilização, então a
+queda de risco de 9 para 4 ainda precisa de um experimento próprio, e A3 nunca relaxou os
+controles, então o ciclo não se fechou em cinco rodadas. Esses são os próximos passos."
