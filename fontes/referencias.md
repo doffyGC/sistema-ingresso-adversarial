@@ -167,3 +167,39 @@ embutido como imagem — no GitHub, a figura apareceria sem nenhum texto.
   tentativas no limite do provedor, à redação de `docs/orquestracao.md` e da parte do T2 no
   README e ao diagrama do ciclo. Verificado pelos testes automatizados, por duas execuções
   da CLI com a mesma semente comparadas byte a byte e pela leitura do log gerado.
+
+## Trabalho 2 — Análise dos resultados e relatório
+
+> Desenvolvida em `docs/relatorio.md` (issue #13).
+
+11. **HUNTER, John D.** *Matplotlib: A 2D Graphics Environment*. Computing in Science &
+    Engineering, v. 9, n. 3, p. 90–95, 2007. Disponível em: `https://matplotlib.org`.
+    Acesso em: 03/12/2026. Biblioteca dos gráficos do relatório (versão 3.11.2, registrada no
+    `uv.lock`); os gráficos usam `matplotlib.figure.Figure` direto, sem `pyplot`, para rodar
+    sem janela nos testes.
+
+- Reutiliza a referência **5** (Osborne e Rubinstein): as melhores respostas e a ausência de
+  equilíbrio em estratégias puras da 3.2 são o critério com que cada adaptação do log é
+  comparada à prevista.
+- Reutiliza a seção **3.3** (`docs/modelo-dinamico.md`): a tabela por rodada usa as cinco
+  colunas da síntese das rodadas.
+- Reutiliza a seção **3.4** (`docs/riscos.md` e `docs/resiliencia.md`): o cenário T1 e o
+  risco 9 → 4 definem o que o relatório mede sobre a imobilização de estoque.
+
+### Ferramentas utilizadas nesta seção
+
+- **Matplotlib 3.11.2** — gráficos dos indicadores ao longo das rodadas, gerados pelo
+  comando do relatório. As figuras da execução de referência estão em `diagramas/relatorio/`
+  (só em `.png`, porque saem do código, que é a fonte editável).
+- **pytest** — testes da leitura, da tabela, da classificação e do comando do relatório
+  (`tests/test_relatorio.py`, `tests/test_relatorio_cli.py`).
+
+### Ferramentas de IA generativa utilizadas nesta seção
+
+- **Claude (Anthropic)** — apoio à implementação do pacote `relatorio` (leitura do log,
+  tabela, gráficos, classificação na matriz da 3.2 e comando), aos testes, à redação de
+  `docs/relatorio.md` e ao roteiro do vídeo. Verificado pelos testes automatizados, pela
+  comparação da tabela gerada com a execução de referência de `docs/orquestracao.md`, pela
+  repetição da análise com três sementes (42, 7 e 2026) e pela conferência dos números
+  citados com o log (por exemplo, o ganho de 7 400 de A2 na rodada 5, recalculado a partir
+  da economia de `config/parametros.toml`).

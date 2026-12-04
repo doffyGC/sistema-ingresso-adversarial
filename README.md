@@ -33,6 +33,7 @@ o custo recaindo progressivamente sobre A1.
 | Resiliência e arquitetura do T2 | [ir](#resiliência-resposta-e-arquitetura-do-trabalho-2) | [`docs/resiliencia.md`](docs/resiliencia.md), [`docs/decisoes-arquitetura.md`](docs/decisoes-arquitetura.md) |
 | Pergunta final | [ir](#pergunta-final) | — |
 | Trabalho 2 — protótipo: execução e evidências | [ir](#trabalho-2--protótipo) | [`docs/orquestracao.md`](docs/orquestracao.md) |
+| Trabalho 2 — análise dos resultados | [ir](#análise-dos-resultados) | [`docs/relatorio.md`](docs/relatorio.md) |
 | Contribuições, referências e uso de IA | [ir](#contribuições-individuais) | [`fontes/referencias.md`](fontes/referencias.md) |
 
 ---
@@ -471,6 +472,7 @@ indicadores com a verdade da rodada vão para o log, nunca para os agentes.
 | Agente A2 (comprador adversarial) | [`docs/agente-a2.md`](docs/agente-a2.md) |
 | Agente A3 (plataforma) | [`docs/agente-a3.md`](docs/agente-a3.md) |
 | Orquestração, execução e evidências | [`docs/orquestracao.md`](docs/orquestracao.md) |
+| Relatório e análise dos resultados | [`docs/relatorio.md`](docs/relatorio.md) |
 
 ### Como ler as evidências
 
@@ -480,6 +482,33 @@ semente e parâmetros; cada rodada traz as decisões com justificativa (`decisao
 `decisao_a3`), as ações e respostas tick a tick e termina em `resultado_rodada`, com as
 observações e os indicadores. A tabela de tipos de evento e um exemplo de leitura estão em
 [`docs/orquestracao.md`](docs/orquestracao.md#como-ler-as-evidências).
+
+### Análise dos resultados
+
+O relatório de uma execução sai por comando, a partir do log:
+
+```bash
+uv run python -m ingresso_adversarial.relatorio logs/execucao-s42-offline.jsonl
+```
+
+Ele grava `relatorios/execucao-s42-offline/relatorio.md`, com os indicadores por rodada, a
+tabela no formato da síntese da 3.3, a classificação de cada rodada na matriz da 3.2, os
+números da imobilização de estoque, os gráficos e a justificativa de cada decisão.
+
+A análise das execuções offline (sementes 42, 7 e 2026) está em
+[`docs/relatorio.md`](docs/relatorio.md). Em resumo:
+
+- **As decisões de um agente influenciam o adversário pelo que deixam o adversário
+  observar.** A3 limitou a 2 ingressos por conta; A2 viu o limite na resposta da Borda e
+  dobrou as contas (5 → 10). Quando A3 ligou a mensagem genérica (R6), A2 passou a receber
+  recusas sem motivo e a ajustar o ritmo às cegas.
+- **Na matriz da 3.2**, a trajetória foi (I, P) → (I, C) → (I, C) → (I, C) → (R, C). A3
+  seguiu a melhor resposta prevista em 4 de 4 adaptações; A2, em 2 de 4, porque mudou de
+  forma dentro de Intensivo em vez de recuar.
+- **A2 primeiro migrou para a disputa por identidades e depois passou a comprar de
+  verdade**, e o ganho caiu de 13 280 para 7 400, sem nenhum falso positivo sobre A1.
+- **A queda de risco 9 → 4 da imobilização não foi medida:** a política offline de A2 nunca
+  tentou a imobilização. Essa e as demais limitações estão no documento.
 
 ---
 
@@ -498,6 +527,7 @@ sistema-ingresso-adversarial/
 │   ├── resiliencia.md            resiliência e arquitetura do T2
 │   ├── decisoes-arquitetura.md   invariantes e decisões verificáveis do T2
 │   ├── orquestracao.md           T2: execução, arquitetura dos agentes e evidências
+│   ├── relatorio.md              T2: análise dos resultados e roteiro do vídeo
 │   └── Enunciado.md              cópia do enunciado, para referência
 ├── src/ingresso_adversarial/     T2: código do protótipo (python -m ingresso_adversarial)
 ├── tests/                        T2: testes (uv run pytest)
@@ -509,7 +539,8 @@ sistema-ingresso-adversarial/
 │   ├── ciclo-adaptativo.png      Fig. 3 - só .png            (fonte: arquivo Figma)
 │   ├── superficie-de-ataque.png  Fig. 4 - só .png            (fonte: arquivo Figma)
 │   ├── arquitetura-t2.mmd        Fig. 5 - fonte editavel     (+ .svg, .png)
-│   └── orquestracao-t2.mmd       Fig. 6 - fonte editavel     (+ .svg, .png)
+│   ├── orquestracao-t2.mmd       Fig. 6 - fonte editavel     (+ .svg, .png)
+│   └── relatorio/                gráficos da análise, só .png (fonte: o comando do relatório)
 └── fontes/
     └── referencias.md            colaborativo
 ```
@@ -522,7 +553,7 @@ Derivada do histórico do repositório; cada contribuição abaixo é rastreáve
 | Integrante | Seções | Artefatos |
 |---|---|---|
 | **Guilherme Mundt** | 3.1 — descrição do sistema adversarial | `docs/contexto.md` (delimitação da interação, atores A1–A3, ativos, capacidades e observáveis, restrições, pressupostos P1–P5, interfaces F1–F7, dicionário de fluxos f1–f8), `diagramas/contexto.*`, `contexto-fluxo.*` e `contexto-legenda.*`, resumo da 3.1 no README e referências da seção |
-| **Talysson Aguinario** | 3.2 — modelo estratégico estático | `docs/modelo-estatico.md` (jogo A2 × A3, ações R/I e P/C, matriz de payoffs e justificativa, melhores respostas, ausência de estratégia dominante, equilíbrio em estratégias mistas e limitações) |
+| **Talysson Aguinario** | 3.2 — modelo estratégico estático | `docs/modelo-estatico.md` (jogo A2 × A3, ações R/I e P/C, matriz de payoffs e justificativa, melhores respostas, ausência de estratégia dominante, equilíbrio em estratégias mistas e limitações); no T2, análise dos resultados e relatório (pacote `relatorio`: leitura do log, tabela da 3.3, gráficos, classificação na matriz da 3.2 e comando do relatório, com os testes), `docs/relatorio.md` (análise, limitações, melhorias e roteiro do vídeo), `diagramas/relatorio/` e a parte da análise no README |
 | **Pietro Prauchner** | 3.3 — modelo estratégico dinâmico | `docs/modelo-dinamico.md` (ciclo ação → resposta → observação → adaptação, quatro rodadas com custo para A1, condição econômica da corrida armamentista e perguntas de fechamento), `diagramas/ciclo-adaptativo.*`, resumos da 3.2 e da 3.3 no README, declaração de uso de IA e `docs/Enunciado.md`; no T2, orquestração das rodadas (`orquestracao.py`, CLI, novas tentativas no limite do provedor), `docs/orquestracao.md`, `diagramas/orquestracao-t2.*` e a parte do T2 no README |
 | **Rafaela Nunes** | 3.4 — superfície de ataque | `docs/superficie-ataque.md` (fronteira de confiança, pontos de exploração PE1–PE8, cobertura de interfaces e pressupostos, cadeias de exploração), `diagramas/superficie-de-ataque.*`, resumo no README e referências da seção |
 | **Lorenzo Ficher** | 3.4 — cenários e riscos; resiliência | `docs/ameacas.md` (cenários T1–T3 e rastreabilidade), `docs/riscos.md` (escala de risco, pontuação dos cenários, ameaça prioritária e risco residual), `docs/resiliencia.md` (controles R1–R6 ligados aos pontos de exploração, observabilidade, adaptação, efeitos colaterais e arquitetura do Trabalho 2), `diagramas/arquitetura-t2.*` e os resumos correspondentes no README |
@@ -547,6 +578,7 @@ utilizadas, as tarefas em que foram empregadas e como o conteúdo foi verificado
 | 3.4 (cenários de ameaça) | Claude (Anthropic) | Apoio à redação dos cenários T1–T3 no formato do enunciado e da tabela de rastreabilidade |
 | 3.4 (riscos) e resiliência | Claude (Anthropic) | Apoio à redação e estruturação da escala de risco, da pontuação dos cenários a partir dos pontos de exploração, da resposta à ameaça prioritária e do diagrama de arquitetura do Trabalho 2 |
 | T2 — orquestração e execução | Claude (Anthropic) | Apoio à implementação do ciclo de rodadas, da CLI e das novas tentativas no limite do provedor, à redação de `docs/orquestracao.md` e da parte do T2 no README e ao diagrama do ciclo; verificado pelos testes automatizados, por duas execuções da CLI com a mesma semente comparadas byte a byte e pela leitura do log gerado |
+| T2 — análise dos resultados e relatório | Claude (Anthropic) | Apoio à implementação do pacote `relatorio` e dos testes, à redação de `docs/relatorio.md` e do roteiro do vídeo e à parte da análise no README; verificado pelos testes automatizados, pela comparação da tabela gerada com a execução de referência, pela repetição da análise com três sementes e pela conferência dos números citados com o log |
 
 **Como o conteúdo foi verificado:** todo texto gerado foi revisado manualmente quanto à
 aderência ao enunciado, à consistência com o vocabulário fixado na seção 3.1 (atores,

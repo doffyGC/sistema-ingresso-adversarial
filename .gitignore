@@ -16,6 +16,7 @@ build/
 
 # Saídas da simulação
 logs/
+relatorios/
 
 # Marcação local da issue em andamento
 .claude/current-issue
