@@ -159,15 +159,19 @@ Três rodadas encadeadas (semente 42):
 
 - **Instruções:** objetivo de A3, custo do falso positivo, efeito de cada controle e os
   limites dos guardrails.
-- **Tool `ler_indicadores`:** entrega a observação, a política vigente, a avaliação e a
-  recomendação do Detector. A conversão e as vendas por conta e por cluster ficam de fora:
-  crescem com a população, e o Detector já as resume nos sinais e nas contas marcadas.
+- **Tool `ler_indicadores`:** entrega a observação, a política vigente, a avaliação, a
+  recomendação do Detector e, em `rodadas_anteriores`, a nota e os controles de cada rodada
+  guardada na memória. A conversão e as vendas por conta e por cluster ficam de fora: crescem
+  com a população, e o Detector já as resume nos sinais e nas contas marcadas.
 - **Saída:** `output_schema=PoliticaA3`. Com saída estruturada nativa (Claude), o modelo a usa
   junto com a tool. O Groq não aceita o "modo JSON" do Agno junto com tools (erro 400 visto com
   a chave real no PR #18); sem saída nativa, o modelo decide com a tool e responde em texto, e
   um `parser_model` (o mesmo modelo, chamado sem tools) converte a resposta na `PoliticaA3`.
 - **Memória:** sessão em `InMemoryDb`, com as últimas 5 rodadas no contexto, para o agente
-  comparar a nota com a das rodadas anteriores e perceber se a mudança ajudou.
+  comparar a nota com a das rodadas anteriores e perceber se a mudança ajudou. Das rodadas
+  anteriores voltam só o pedido e a resposta de A3; os resultados antigos da tool saem do
+  histórico (`max_tool_calls_from_history=0`). Com eles, a requisição de A3 passava do limite
+  de 8000 tokens por minuto do plano gratuito do Groq a partir da rodada 4 (#21).
 
 O Agno não levanta a falha do modelo (rede, cota): devolve `RunStatus.error` com a mensagem no
 conteúdo. O agente confere o status, registra `a3_modelo_falhou` e decide pela política

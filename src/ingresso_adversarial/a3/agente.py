@@ -12,11 +12,14 @@ Fim de cada rodada, nesta ordem (a orquestração, #12, chama):
 
 Sem modelo (nenhuma chave, D3), ou se o modelo falhar, a decisão vem da política offline.
 O agente guarda as rodadas anteriores na sessão (memória entre rodadas) para perceber se
-a última mudança ajudou ou só criou custo.
+a última mudança ajudou ou só criou custo. Da memória volta só o resumo de cada rodada (nota e
+controles) e a resposta de A3: os indicadores completos das rodadas anteriores passavam do
+limite de tokens por minuto do Groq a partir da rodada 4 (#21).
 """
 
 import json
 import logging
+from collections import deque
 from dataclasses import replace
 from typing import Any
 
@@ -64,20 +67,26 @@ INSTRUCOES = [
     f"{g.TICKS_POR_REQUISICAO_A1} ticks; r5 com limiar de pelo menos {g.LIMIAR_EXPIRACOES_MINIMO}. "
     "Política fora disso é rejeitada e a anterior continua valendo.",
     "Antes de decidir, chame a tool ler_indicadores. Compare a nota da avaliação com a das "
-    "rodadas anteriores para saber se a sua última mudança ajudou.",
+    "rodadas anteriores (rodadas_anteriores) para saber se a sua última mudança ajudou.",
     "Responda com a política completa da próxima rodada e uma justificativa curta que cite os "
     "indicadores que motivaram cada mudança.",
 ]
 
 
-def _situacao(obs: ObservacaoA3, recomendacao: Recomendacao) -> str:
-    """O que a tool entrega ao LLM: observação, avaliação e recomendação do Detector."""
+def _resumo_da_rodada(obs: ObservacaoA3) -> dict[str, Any]:
+    """O que fica de uma rodada para as seguintes: a nota e os controles que estavam ligados."""
+    return {"rodada": obs.rodada, "nota": avaliar_rodada(obs).nota, "controles": obs.politica.controles_ligados()}
+
+
+def _situacao(obs: ObservacaoA3, recomendacao: Recomendacao, anteriores: list[dict[str, Any]]) -> str:
+    """O que a tool entrega ao LLM: observação, avaliação, recomendação do Detector e o resumo das rodadas anteriores."""
     return json.dumps(
         {
             "observacao": obs.model_dump(exclude=CAMPOS_FORA_DOS_INDICADORES),
             "politica_vigente": obs.politica.model_dump(),
             "avaliacao": avaliar_rodada(obs).model_dump(),
             "detector": recomendacao.model_dump(),
+            "rodadas_anteriores": anteriores,
         },
         ensure_ascii=False,
     )
@@ -87,6 +96,7 @@ class AgenteA3:
     def __init__(self, modelo: Model | None, detector: AnalisaTelemetria | None = None):
         self.detector = detector or Detector()
         self._situacao_da_rodada = "{}"
+        self._rodadas_anteriores: deque[dict[str, Any]] = deque(maxlen=RODADAS_NA_MEMORIA)
         self.agente = None if modelo is None else self._criar_agente(modelo)
 
     def _criar_agente(self, modelo: Model) -> Agent:
@@ -110,6 +120,8 @@ class AgenteA3:
             session_id="a3",
             add_history_to_context=True,
             num_history_runs=RODADAS_NA_MEMORIA,
+            # Os indicadores antigos voltam só como resumo, em rodadas_anteriores.
+            max_tool_calls_from_history=0,
         )
 
     # ---- fim da rodada ----
@@ -147,7 +159,8 @@ class AgenteA3:
         if self.agente is None:
             return aprovar_politica(politica_offline(obs, recomendacao), obs.politica, log, origem="offline")
 
-        self._situacao_da_rodada = _situacao(obs, recomendacao)
+        self._situacao_da_rodada = _situacao(obs, recomendacao, list(self._rodadas_anteriores))
+        self._rodadas_anteriores.append(_resumo_da_rodada(obs))
         proposta = self._proposta_do_llm(obs, log)
         if proposta is None:
             return aprovar_politica(politica_offline(obs, recomendacao), obs.politica, log, origem="offline")
