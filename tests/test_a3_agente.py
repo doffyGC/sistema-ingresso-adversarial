@@ -1,5 +1,6 @@
 """Agente A3 com Agno: decide a política uma vez por rodada (#11, D1, D3)."""
 
+import json
 import sys
 from dataclasses import dataclass
 
@@ -146,6 +147,51 @@ def test_memoria_a_segunda_rodada_ve_a_decisao_da_primeira():
 
     historico = " ".join(conteudo for _, conteudo in modelo.recebidas[-1])
     assert "periodicidade: liga r1" in historico  # a resposta da rodada 1 voltou ao contexto
+
+
+def tres_decisoes_lendo_a_tool() -> ModeloFalso:
+    modelo = ModeloFalso(roteiro=rodada(resposta(), ler=True) * 3)
+    agente = AgenteA3(modelo)
+    for numero in (1, 2, 3):
+        agente.decidir(observacao(rodada=numero), recomendacao(), Log())
+    return modelo
+
+
+def resultados_da_tool_na_terceira_decisao(modelo: ModeloFalso) -> list[str]:
+    # Três chamadas por decisão (pedido, depois da tool, parser): a 8.ª é a terceira depois da tool.
+    return [conteudo for papel, conteudo in modelo.recebidas[7] if papel == "tool"]
+
+
+def test_historico_nao_reenvia_os_indicadores_das_rodadas_anteriores():
+    """Com o histórico inteiro, a requisição de A3 passou do limite de tokens por minuto do
+    Groq a partir da rodada 4 (#21). Só os indicadores da rodada atual vão ao contexto."""
+    modelo = tres_decisoes_lendo_a_tool()
+
+    resultados = resultados_da_tool_na_terceira_decisao(modelo)
+
+    assert len(resultados) == 1
+    assert json.loads(resultados[0])["observacao"]["rodada"] == 3
+
+
+def test_indicadores_trazem_a_nota_das_rodadas_anteriores():
+    modelo = tres_decisoes_lendo_a_tool()
+
+    [resultado] = resultados_da_tool_na_terceira_decisao(modelo)
+    anteriores = json.loads(resultado)["rodadas_anteriores"]
+
+    assert [r["rodada"] for r in anteriores] == [1, 2]
+    assert all({"nota", "controles"} <= r.keys() for r in anteriores)
+
+
+def test_indicadores_omitem_as_contagens_por_conta_e_por_cluster():
+    obs = observacao(conversao_por_conta={"c1": 0.0}, conversao_por_cluster={"k1": 0.0}, vendidos_por_cluster={"k1": 4})
+    modelo = ModeloFalso(roteiro=rodada(resposta(), ler=True))
+
+    AgenteA3(modelo).decidir(obs, recomendacao(), Log())
+
+    [resultado] = [conteudo for papel, conteudo in modelo.recebidas[1] if papel == "tool"]
+    observacao_enviada = json.loads(resultado)["observacao"]
+    assert not {"conversao_por_conta", "conversao_por_cluster", "vendidos_por_cluster"} & observacao_enviada.keys()
 
 
 # ---- fim de rodada: Detector, moderação e observação completa ----
