@@ -217,7 +217,10 @@ entre as duas. Uma tolerância muda a política offline, e por isso fica para um
   visto na validação com a chave real); por isso, para modelos sem saída nativa, o agente decide
   com as tools e responde em texto, e um `parser_model` (o mesmo modelo, chamado sem tools)
   converte a resposta no schema. É uma chamada a mais por rodada;
-- **memória entre rodadas**: `InMemoryDb` com o histórico das decisões no contexto.
+- **memória entre rodadas**: `InMemoryDb` com o histórico das decisões no contexto. As leituras
+  das rodadas anteriores não voltam (`max_tool_calls_from_history=0`): `ler_historico` já as
+  resume, e repeti-las fez o contexto passar do limite de 8000 tokens por minuto do plano
+  gratuito do Groq na rodada 5 (#23).
 
 A saída passa pelo guardrail. Se for rejeitada, o log recebe `estrategia_rejeitada_a2` com os
 problemas e a saída original, e a política offline decide no lugar. Se o provedor falhar, o log

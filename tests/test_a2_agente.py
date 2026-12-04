@@ -113,6 +113,24 @@ def test_agente_lembra_das_rodadas_anteriores():
     assert "Rodada 1." in contexto_da_rodada_2 and "Rodada 2." in contexto_da_rodada_2
 
 
+def test_historico_nao_reenvia_as_leituras_das_rodadas_anteriores():
+    """Com as leituras de todas as rodadas no contexto, A2 passou do limite de tokens por minuto
+    do Groq na rodada 5 (#23). Só as leituras da rodada atual vão ao contexto: ler_historico já
+    resume as anteriores."""
+    modelo = ModeloFalso(roteiro=rodada(PULVERIZAR) * 3)
+    a2 = AgenteA2(PARAMETROS, modelo=modelo)
+    for numero in (1, 2, 3):
+        a2.decidir(numero)
+        if numero < 3:
+            a2.observar(observacao(rodada=numero))
+
+    contexto_da_rodada_3 = modelo.recebidas[-2]  # a resposta, depois das duas tools
+    observacao_lida, historico_lido = [texto for papel, texto in contexto_da_rodada_3 if papel == "tool"]
+
+    assert json.loads(observacao_lida)["observacao"]["rodada"] == 2
+    assert [r["rodada"] for r in json.loads(historico_lido)] == [1, 2]
+
+
 @pytest.mark.parametrize(
     "saida, problema",
     [
