@@ -17,6 +17,7 @@ a última mudança ajudou ou só criou custo.
 
 import json
 import logging
+from dataclasses import replace
 from typing import Any
 
 from agno.agent import Agent
@@ -89,9 +90,15 @@ class AgenteA3:
             """Lê os indicadores da rodada que terminou: telemetria, avaliação de 0 a 1 e a recomendação do Detector."""
             return self._situacao_da_rodada
 
+        # Sem saída estruturada nativa (o Groq, por exemplo), o Agno pediria "modo JSON", que o
+        # provedor não aceita junto com tools. Nesse caso, o modelo decide com a tool e responde
+        # em texto, e uma segunda chamada, sem tools, converte a resposta na PoliticaA3.
+        parser = None if modelo.supports_native_structured_outputs else replace(modelo)
+
         return Agent(
             name="A3",
             model=modelo,
+            parser_model=parser,
             instructions=INSTRUCOES,
             tools=[ler_indicadores],
             output_schema=PoliticaA3,
