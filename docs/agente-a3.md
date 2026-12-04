@@ -160,7 +160,8 @@ Três rodadas encadeadas (semente 42):
 - **Instruções:** objetivo de A3, custo do falso positivo, efeito de cada controle e os
   limites dos guardrails.
 - **Tool `ler_indicadores`:** entrega a observação, a política vigente, a avaliação e a
-  recomendação do Detector.
+  recomendação do Detector. A conversão e as vendas por conta e por cluster ficam de fora:
+  crescem com a população, e o Detector já as resume nos sinais e nas contas marcadas.
 - **Saída:** `output_schema=PoliticaA3`. Com saída estruturada nativa (Claude), o modelo a usa
   junto com a tool. O Groq não aceita o "modo JSON" do Agno junto com tools (erro 400 visto com
   a chave real no PR #18); sem saída nativa, o modelo decide com a tool e responde em texto, e

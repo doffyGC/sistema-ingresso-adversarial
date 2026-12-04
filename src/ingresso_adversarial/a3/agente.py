@@ -40,6 +40,10 @@ logger = logging.getLogger(__name__)
 # Rodadas anteriores que voltam ao contexto: o bastante para ver a tendência da nota.
 RODADAS_NA_MEMORIA = 5
 
+# Contagens por id crescem com a população e não mudam a política: o Detector já as resume nos
+# sinais e nas contas marcadas.
+CAMPOS_FORA_DOS_INDICADORES = {"politica", "conversao_por_cluster", "conversao_por_conta", "vendidos_por_cluster"}
+
 INSTRUCOES = [
     "Você é A3, a plataforma que vende os ingressos de um show. Seu objetivo é distribuir o "
     "lote pelas regras anunciadas (até 4 ingressos por pessoa) sem bloquear quem compra de verdade.",
@@ -70,7 +74,7 @@ def _situacao(obs: ObservacaoA3, recomendacao: Recomendacao) -> str:
     """O que a tool entrega ao LLM: observação, avaliação e recomendação do Detector."""
     return json.dumps(
         {
-            "observacao": obs.model_dump(exclude={"politica"}),
+            "observacao": obs.model_dump(exclude=CAMPOS_FORA_DOS_INDICADORES),
             "politica_vigente": obs.politica.model_dump(),
             "avaliacao": avaliar_rodada(obs).model_dump(),
             "detector": recomendacao.model_dump(),

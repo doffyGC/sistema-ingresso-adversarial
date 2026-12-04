@@ -1,5 +1,6 @@
 """Agente A3 com Agno: decide a política uma vez por rodada (#11, D1, D3)."""
 
+import json
 import sys
 from dataclasses import dataclass
 
@@ -146,6 +147,17 @@ def test_memoria_a_segunda_rodada_ve_a_decisao_da_primeira():
 
     historico = " ".join(conteudo for _, conteudo in modelo.recebidas[-1])
     assert "periodicidade: liga r1" in historico  # a resposta da rodada 1 voltou ao contexto
+
+
+def test_indicadores_omitem_as_contagens_por_conta_e_por_cluster():
+    obs = observacao(conversao_por_conta={"c1": 0.0}, conversao_por_cluster={"k1": 0.0}, vendidos_por_cluster={"k1": 4})
+    modelo = ModeloFalso(roteiro=rodada(resposta(), ler=True))
+
+    AgenteA3(modelo).decidir(obs, recomendacao(), Log())
+
+    [resultado] = [conteudo for papel, conteudo in modelo.recebidas[1] if papel == "tool"]
+    observacao_enviada = json.loads(resultado)["observacao"]
+    assert not {"conversao_por_conta", "conversao_por_cluster", "vendidos_por_cluster"} & observacao_enviada.keys()
 
 
 # ---- fim de rodada: Detector, moderação e observação completa ----
