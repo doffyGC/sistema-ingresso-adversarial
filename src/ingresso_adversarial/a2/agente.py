@@ -220,6 +220,9 @@ class AgenteA2:
             session_id=sessao,
             add_history_to_context=True,
             num_history_runs=self.info.rodadas,
+            # As leituras antigas não voltam: ler_historico já resume as rodadas anteriores, e
+            # repeti-las fez o contexto passar do limite de tokens por minuto do Groq (#23).
+            max_tool_calls_from_history=0,
             telemetry=False,
         )
 
