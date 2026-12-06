@@ -1,11 +1,17 @@
-# Trabalho 1 — Análise de um Sistema Adversarial
+# Sistema Adversarial de Venda de Ingressos — Trabalhos 1 e 2
 
 **Universidade Federal do Pampa (Unipampa) — Engenharia de Software Adversarial**
 
 **Sistema analisado:** plataforma de venda e reserva de ingressos — disputa por ingressos
 de um evento de alta demanda.
 
-### A pergunta que este trabalho responde
+- **Trabalho 1 — Análise de um sistema adversarial:** seções 3.1 a 3.4, resiliência e
+  arquitetura do Trabalho 2.
+- **Trabalho 2 — Implementação com agentes:** protótipo em Python em que A2 e A3 se
+  adaptam ao longo das rodadas ([ir](#trabalho-2--protótipo)). Pergunta central: *como as
+  decisões de um agente influenciam o comportamento do adversário nas rodadas seguintes?*
+
+### A pergunta que o Trabalho 1 responde
 
 > **O que torna esse sistema adversarial, como os participantes tomam decisões e como a
 > interação evolui ao longo das rodadas?**
@@ -526,12 +532,18 @@ sistema-ingresso-adversarial/
 │   ├── riscos.md                 3.4        escala e pontuação
 │   ├── resiliencia.md            resiliência e arquitetura do T2
 │   ├── decisoes-arquitetura.md   invariantes e decisões verificáveis do T2
+│   ├── nucleo-ambiente.md        T2: Borda, estoque, fila e contratos
+│   ├── simulacao.md              T2: abertura de vendas, população A1 e telemetria
+│   ├── agente-a2.md              T2: agente A2 (comprador adversarial)
+│   ├── agente-a3.md              T2: agente A3 (plataforma)
 │   ├── orquestracao.md           T2: execução, arquitetura dos agentes e evidências
 │   ├── relatorio.md              T2: análise dos resultados e roteiro do vídeo
 │   └── Enunciado.md              cópia do enunciado, para referência
 ├── src/ingresso_adversarial/     T2: código do protótipo (python -m ingresso_adversarial)
 ├── tests/                        T2: testes (uv run pytest)
 ├── config/parametros.toml        T2: parâmetros da simulação
+├── .env.example                  T2: modelo do .env com as chaves do modo LLM
+├── pyproject.toml, uv.lock       T2: dependências (uv)
 ├── diagramas/                    cada figura em .svg + .png; os documentos usam o .png
 │   ├── contexto.png              Fig. 1 - DFD nivel 0        (fonte: board FigJam)
 │   ├── contexto-fluxo.png        Fig. 2 - fluxo interno      (fonte: board FigJam)
@@ -552,12 +564,12 @@ Derivada do histórico do repositório; cada contribuição abaixo é rastreáve
 
 | Integrante | Seções | Artefatos |
 |---|---|---|
-| **Guilherme Mundt** | 3.1 — descrição do sistema adversarial | `docs/contexto.md` (delimitação da interação, atores A1–A3, ativos, capacidades e observáveis, restrições, pressupostos P1–P5, interfaces F1–F7, dicionário de fluxos f1–f8), `diagramas/contexto.*`, `contexto-fluxo.*` e `contexto-legenda.*`, resumo da 3.1 no README e referências da seção |
+| **Guilherme Mundt** | 3.1 — descrição do sistema adversarial | `docs/contexto.md` (delimitação da interação, atores A1–A3, ativos, capacidades e observáveis, restrições, pressupostos P1–P5, interfaces F1–F7, dicionário de fluxos f1–f8), `diagramas/contexto.*`, `contexto-fluxo.*` e `contexto-legenda.*`, resumo da 3.1 no README e referências da seção; no T2, simulação da abertura de vendas (#9: pacote `simulacao` — população A1 controlada por semente, execução da rodada com o bot de A2, telemetria, indicadores e observações de A2 e A3, identidades e limite de contas de A2, com os testes e os critérios de aceite da simulação), `docs/simulacao.md` e correções no núcleo (fila, INV4 e critério 3) |
 | **Talysson Aguinario** | 3.2 — modelo estratégico estático | `docs/modelo-estatico.md` (jogo A2 × A3, ações R/I e P/C, matriz de payoffs e justificativa, melhores respostas, ausência de estratégia dominante, equilíbrio em estratégias mistas e limitações); no T2, análise dos resultados e relatório (pacote `relatorio`: leitura do log, tabela da 3.3, gráficos, classificação na matriz da 3.2 e comando do relatório, com os testes), `docs/relatorio.md` (análise, limitações, melhorias e roteiro do vídeo), `diagramas/relatorio/` e a parte da análise no README |
 | **Pietro Prauchner** | 3.3 — modelo estratégico dinâmico | `docs/modelo-dinamico.md` (ciclo ação → resposta → observação → adaptação, quatro rodadas com custo para A1, condição econômica da corrida armamentista e perguntas de fechamento), `diagramas/ciclo-adaptativo.*`, resumos da 3.2 e da 3.3 no README, declaração de uso de IA e `docs/Enunciado.md`; no T2, orquestração das rodadas (`orquestracao.py`, CLI, novas tentativas no limite do provedor), `docs/orquestracao.md`, `diagramas/orquestracao-t2.*` e a parte do T2 no README |
-| **Rafaela Nunes** | 3.4 — superfície de ataque | `docs/superficie-ataque.md` (fronteira de confiança, pontos de exploração PE1–PE8, cobertura de interfaces e pressupostos, cadeias de exploração), `diagramas/superficie-de-ataque.*`, resumo no README e referências da seção |
-| **Lorenzo Ficher** | 3.4 — cenários e riscos; resiliência | `docs/ameacas.md` (cenários T1–T3 e rastreabilidade), `docs/riscos.md` (escala de risco, pontuação dos cenários, ameaça prioritária e risco residual), `docs/resiliencia.md` (controles R1–R6 ligados aos pontos de exploração, observabilidade, adaptação, efeitos colaterais e arquitetura do Trabalho 2), `diagramas/arquitetura-t2.*` e os resumos correspondentes no README |
-| **Inaurrara Rozado** | Arquitetura do Trabalho 2 | `docs/decisoes-arquitetura.md` (invariantes do domínio INV1–INV7, registros de decisão DA1–DA5, comportamento sob falha e critérios de aceite do protótipo), refinamento de `docs/resiliencia.md` e do diagrama `diagramas/arquitetura-t2.*` |
+| **Rafaela Nunes** | 3.4 — superfície de ataque | `docs/superficie-ataque.md` (fronteira de confiança, pontos de exploração PE1–PE8, cobertura de interfaces e pressupostos, cadeias de exploração), `diagramas/superficie-de-ataque.*`, resumo no README e referências da seção; no T2, agente A2 (#10: pacote `a2` — repertório de estratégias ligado aos pontos de exploração, bot executor, avaliação econômica da rodada, guardrail determinístico, política offline guiada pela observação e agente Agno com memória entre rodadas, escolha do provedor de LLM), com os testes, e `docs/agente-a2.md` |
+| **Lorenzo Ficher** | 3.4 — cenários e riscos; resiliência | `docs/ameacas.md` (cenários T1–T3 e rastreabilidade), `docs/riscos.md` (escala de risco, pontuação dos cenários, ameaça prioritária e risco residual), `docs/resiliencia.md` (controles R1–R6 ligados aos pontos de exploração, observabilidade, adaptação, efeitos colaterais e arquitetura do Trabalho 2), `diagramas/arquitetura-t2.*` e os resumos correspondentes no README; no T2, agente A3 (#11: pacote `a3` — detector, validação da política, moderação com cancelamento e contestação, política offline determinística e agente Agno, com a correção do Groq), com os testes, e `docs/agente-a3.md` |
+| **Inaurrara Rozado** | Arquitetura do Trabalho 2 | `docs/decisoes-arquitetura.md` (invariantes do domínio INV1–INV7, registros de decisão DA1–DA5, comportamento sob falha e critérios de aceite do protótipo), refinamento de `docs/resiliencia.md` e do diagrama `diagramas/arquitetura-t2.*`; no T2, núcleo do ambiente (#8: configuração do projeto com uv, contratos entre os módulos, parâmetros, log JSONL, estoque como único ponto de mudança de estado, fila de espera, regras da plataforma e Borda como única entrada), com os testes dos invariantes, dos controles e dos critérios de aceite, e `docs/nucleo-ambiente.md` |
 
 ## Referências
 

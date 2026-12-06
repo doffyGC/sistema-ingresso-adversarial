@@ -191,10 +191,12 @@ acrescentar nenhum passo a quem reserva e paga em tempo.
 - **Só o modo offline foi analisado.** No modo offline, A2 e A3 decidem por políticas
   determinísticas, e as justificativas citadas acima são saídas dessas regras, não o
   raciocínio de um LLM. A decisão D1 (a justificativa do LLM como evidência) não foi
-  exercitada. O modo LLM ficou de fora por dois motivos registrados em
-  [`orquestracao.md`](orquestracao.md): com o Groq, A3 cai sempre na política offline (a
-  correção está na branch `dev-lorenzo`, ainda fora da `main`), e a chave da Anthropic não
-  foi testada. No modo LLM, a mesma semente também não reproduz o mesmo log.
+  exercitada nesta análise. O modo LLM já roda com o Groq: depois do #19, do #22 e da
+  correção da #23, uma execução de 5 rodadas terminou com A2 decidindo pelo LLM em todas e
+  A3 nas rodadas 2 a 5, sem falha do modelo (registrada em
+  [`orquestracao.md`](orquestracao.md)). Essa execução chegou depois desta análise e não
+  foi analisada aqui; no modo LLM, a mesma semente também não reproduz o mesmo log, e a
+  chave da Anthropic não foi testada.
 - **A ameaça prioritária não foi exercitada.** A política offline de A2 nunca escolhe
   `IMOBILIZACAO_RECAPTURA`, então a queda de risco 9 → 4 da imobilização não pode ser medida
   com estes logs.
@@ -217,8 +219,7 @@ acrescentar nenhum passo a quem reserva e paga em tempo.
 
 ## Melhorias
 
-1. **Rodar e analisar o modo LLM** depois que a correção de A3 com o Groq entrar na `main`,
-   comparando, na mesma semente, as decisões e justificativas do LLM com as da política
+1. **Analisar o modo LLM**, que já roda com o Groq, comparando, na mesma semente, as decisões e justificativas do LLM com as da política
    offline.
 2. **Exercitar a imobilização:** permitir fixar a estratégia de A2 numa rodada (por exemplo,
    `IMOBILIZACAO_RECAPTURA`) e medir recapturas, estoque retido e ganho de A2 com e sem R1,
@@ -232,23 +233,23 @@ acrescentar nenhum passo a quem reserva e paga em tempo.
 
 ## Roteiro do vídeo
 
-Cada integrante grava a própria parte, e a edição é combinada depois (a gravação e a
-edição ficam fora da #13). A ordem segue o caminho de um dado pelo sistema: do contrato ao
-log e do log à análise. Os tempos são uma sugestão para cerca de 12 minutos; o grupo ajusta
-ao limite do enunciado.
+Cada integrante grava sozinho a parte do módulo que implementou, e a edição junta as
+gravações na ordem abaixo. O tempo de fala é dividido por igual: cerca de 1 min 35 s por
+integrante, num vídeo de 9 min 30 s, com folga para os cortes até 10 minutos. A ordem segue
+o caminho de um dado pelo sistema: do contrato ao log e do log à análise. Quem grava duas
+partes curtas (abertura e fechamento) soma o mesmo tempo dos demais.
 
-| # | Parte | Quem | Tempo | O que mostrar |
-|-:|---|---|-:|---|
-| 1 | Abertura: o problema e a pergunta central | Guilherme | 1 min | A venda de ingressos de alta demanda, os atores A1, A2 e A3 e a pergunta: como as decisões de um agente influenciam o adversário nas rodadas seguintes? |
-| 2 | Núcleo do ambiente e contratos (#8) | Inaurrara | 1,5 min | A Borda como única entrada, o estoque e os invariantes, os contratos entre módulos e o log JSONL |
-| 3 | Simulação da abertura e população A1 (#9) | Guilherme | 1,5 min | Uma abertura de 30 minutos, os perfis de A1 (ansioso, sem cartão, prazo curto) e a telemetria que A3 recebe |
-| 4 | Agente A2 (#10) | Rafaela | 1,5 min | O repertório de estratégias, o que A2 consegue observar, a avaliação econômica e o guardrail |
-| 5 | Agente A3 (#11) | Lorenzo | 1,5 min | O detector, os controles R1–R6, a moderação e os guardrails da política |
-| 6 | Orquestração e execução (#12) | Pietro | 1,5 min | O ciclo das rodadas e a execução ao vivo de `uv run python -m ingresso_adversarial`, com o resumo no terminal |
-| 7 | Resultados e análise (#13) | Talysson | 2,5 min | O comando do relatório, a tabela da 3.3, a comparação com a 3.2 e a resposta à pergunta central (roteiro abaixo) |
-| 8 | Limitações, melhorias e fechamento | Talysson | 1 min | As limitações desta seção e a resposta à pergunta central em uma frase |
+| # | Parte | Tempo | O que mostrar |
+|-:|---|-:|---|
+| 1 | Abertura e simulação da abertura de vendas (#9) | 1 min 10 s | A venda de ingressos de alta demanda, os atores A1, A2 e A3, a pergunta central, uma abertura de 30 minutos, os perfis de A1 e a telemetria que A3 recebe |
+| 2 | Núcleo do ambiente e contratos (#8) | 1 min 35 s | A Borda como única entrada, o estoque e os invariantes, os contratos entre módulos e o log JSONL |
+| 3 | Agente A2 (#10) | 1 min 35 s | O repertório de estratégias, o que A2 consegue observar, a avaliação econômica e o guardrail |
+| 4 | Agente A3 (#11) | 1 min 35 s | O detector, os controles R1–R6, a moderação e os guardrails da política |
+| 5 | Orquestração e demonstração (#12) | 1 min 35 s | O ciclo das rodadas e a execução de `uv run python -m ingresso_adversarial`, com o resumo no terminal (gravada antes, para não depender da rede) |
+| 6 | Resultados, análise e limitações (#13) | 1 min 35 s | O comando do relatório, a tabela da 3.3, a comparação com a 3.2, a resposta à pergunta central e as limitações (roteiro abaixo) |
+| 7 | Contribuições e fechamento | 25 s | O histórico de contribuições e a resposta à pergunta central em uma frase |
 
-### Parte 7 — Resultados e análise (Talysson)
+### Parte 6 — Resultados, análise e limitações
 
 1. **Do log ao relatório** (tela: terminal). "A execução grava um log com cada decisão e
    cada resposta. Um segundo comando transforma esse log no relatório":
@@ -259,18 +260,11 @@ ao limite do enunciado.
    contas: voltou a 20 na rodada 3."
 3. **A virada da informação** (tela: justificativas das rodadas 3 e 4). "Então A3 ligou a
    mensagem genérica. A2 passou a receber recusas sem motivo e, na própria justificativa,
-   diz que cortou o ritmo pela metade porque a recusa não diz o motivo. É a virada da
-   rodada 3 do nosso modelo dinâmico, acontecendo na simulação."
+   diz que cortou o ritmo pela metade porque a recusa não diz o motivo."
 4. **Comparação com o modelo estático** (tela: tabela da 3.2). "A3 seguiu a melhor resposta
    prevista em todas as adaptações. A2, em metade: em vez de recuar para Regular, mudou de
-   forma dentro de Intensivo e ganhou mais. A matriz trata Intensivo como uma ação fixa; o
-   repertório de A2 cresce."
-5. **A resposta** (tela: ganho de A2 caindo de 13 280 para 7 400). "As decisões de um
-   agente influenciam o adversário pelo que deixam o adversário observar. A2 primeiro
-   disputou identidades e, quando a margem caiu, passou a comprar de verdade."
-
-### Parte 8 — Limitações e fechamento (Talysson)
-
-"Analisamos o modo offline, com três sementes. A2 nunca tentou a imobilização, então a
-queda de risco de 9 para 4 ainda precisa de um experimento próprio, e A3 nunca relaxou os
-controles, então o ciclo não se fechou em cinco rodadas. Esses são os próximos passos."
+   forma dentro de Intensivo."
+5. **A resposta e os limites** (tela: ganho de A2 caindo de 13 280 para 7 400). "As decisões
+   de um agente influenciam o adversário pelo que deixam o adversário observar. A2 nunca
+   tentou a imobilização, então a queda de risco de 9 para 4 ainda precisa de um
+   experimento próprio, e A3 nunca relaxou os controles em cinco rodadas."
